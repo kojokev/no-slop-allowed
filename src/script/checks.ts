@@ -17,9 +17,25 @@ export function scriptTotalSec(s: Script, endCardSec: number): number {
   return s.shots.reduce((a, x) => a + x.durationSec, 0) + endCardSec;
 }
 
-export function checkScript(s: Script, card: FormatCard, d: Dossier, brandName: string, o: { endCardSec: number; targetSec?: number }): string[] {
+/** The length a script aims for: the brief's stated length, else the format's low end clamped into the run range. */
+export function targetFor(card: FormatCard, briefLengthSec: number | undefined, range: readonly [number, number] | null | undefined): number {
+  if (briefLengthSec) return briefLengthSec;
+  const base = card.lengthSec[0];
+  return range ? Math.min(range[1], Math.max(range[0], base)) : base;
+}
+
+export function checkScript(
+  s: Script,
+  card: FormatCard,
+  d: Dossier,
+  brandName: string,
+  o: { endCardSec: number; targetSec?: number; lengthRange?: readonly [number, number] | null },
+): string[] {
   const problems: string[] = [];
   const total = scriptTotalSec(s, o.endCardSec);
+  if (o.lengthRange && (total < o.lengthRange[0] - 0.05 || total > o.lengthRange[1] + 0.05)) {
+    problems.push(`duration: ${total.toFixed(1)}s is outside ${o.lengthRange[0]}–${o.lengthRange[1]}s (every video must be in this range)`);
+  }
   const target = o.targetSec ?? card.lengthSec[0];
   if (Math.abs(total - target) > target * 0.1) {
     problems.push(`duration: shots + end card = ${total.toFixed(1)}s, target ${target}s (±10%); adjust shot durations`);

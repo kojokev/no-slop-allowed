@@ -9,7 +9,7 @@ import { judgmentFor } from "../judges/schemas";
 import { dossierBlock } from "../prompts/angles";
 import { SCRIPT_SYSTEM, scriptText, scriptUser } from "../prompts/script";
 import type { Providers, StepCtx } from "../providers/types";
-import { checkScript, repairScript, scriptTotalSec } from "../script/checks";
+import { checkScript, repairScript, scriptTotalSec, targetFor } from "../script/checks";
 import { wrapLines } from "../timeline/build";
 import type { Cards } from "./s3-concepts";
 import type { Persona } from "../cards/personas";
@@ -91,7 +91,8 @@ export async function writeScript(
   const format = deps.cards.formats[concept.tags.format];
   const style = deps.cards.styles[concept.tags.style];
   const endCardSec = deps.config.render.endCardSec;
-  const targetSec = b.constraints.lengthSec ?? format.lengthSec[0];
+  const range = deps.config.run.lengthSec;
+  const targetSec = targetFor(format, b.constraints.lengthSec, range);
   const dossierText = dossierBlock(d, b);
   const brief = scriptUser(concept, d, dossierText, format, style, targetSec, endCardSec, { persona: deps.persona, treatment: deps.treatment });
   const direction = [deps.persona ? personaText(deps.persona) : "", deps.treatment ? treatmentText(deps.treatment) : ""].filter(Boolean).join("\n");
@@ -119,7 +120,7 @@ export async function writeScript(
   };
 
   const judge = async (s: Script): Promise<JudgeResult> => {
-    const problems = checkScript(s, format, d, b.name, { endCardSec, targetSec });
+    const problems = checkScript(s, format, d, b.name, { endCardSec, targetSec, lengthRange: range });
     const j = await p.llm.json(
       {
         system: "You are a demanding creative director reviewing a shot list before production.",
@@ -163,7 +164,7 @@ export async function writeScript(
     threshold: deps.config.thresholds.pass,
   });
   // The loop may end (rounds or clock) with mechanical problems left: repair them deterministically.
-  const problems = checkScript(out.best, format, d, b.name, { endCardSec, targetSec });
+  const problems = checkScript(out.best, format, d, b.name, { endCardSec, targetSec, lengthRange: range });
   const script = problems.length ? repairScript(out.best, format, d, b.name, { endCardSec, targetSec }) : out.best;
   const decision = [typeOnly ? "type-only script (draft failed)" : "", `${out.exit} after ${out.attempts}`, problems.length ? `repaired: ${problems.length} problems` : ""].filter(Boolean).join("; ");
   ctx.step.set({ outputs: { shots: script.shots.length, durationSec: script.durationSec }, scores: out.bestResult.scores, decision });

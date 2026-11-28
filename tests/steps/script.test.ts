@@ -20,7 +20,7 @@ const draft = (endLine: string) => ({
   music: { mood: "lofi", bpm: 90, lengthSec: 16 },
   styleRules: { palette: { bg: "#111111", fg: "#f5f0e6", accent: "#ff5a1f" }, lighting: "window", lens: "phone", texture: "grain", typeTreatment: "bold" },
   fontFamily: "Space Grotesk",
-  shots: [1, 2, 3, 4, 5].map((i) => ({ id: `s${i}`, durationSec: 2.6, see: "x", camera: "handheld", method: "ai_video", showsProduct: i === 1, transition: "cut", framing: "mid", blocking: "subject centre", acting: "natural", background: "wall", focus: "background soft", light: "soft key", worldMovement: "dust", sfx: "room tone", locationId: "room" })),
+  shots: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => ({ id: `s${i}`, durationSec: 2.8, see: "x", camera: "handheld", method: "ai_video", showsProduct: i === 1, transition: "cut", framing: "mid", blocking: "subject centre", acting: "natural", background: "wall", focus: "background soft", light: "soft key", worldMovement: "dust", sfx: "room tone", locationId: "room" })),
   altHookShotId: "s2",
   cameraRule: "window frame-left",
   fixedPositions: "device centre",
@@ -47,7 +47,7 @@ describe("writeScript", () => {
     expect(out.script.endCard.line).toBe("EP-133 K.O. II");
     expect(out.script.format).toBe("tiktok");
     expect(out.script.aspect).toBe("9:16");
-    expect(out.script.durationSec).toBeCloseTo(15, 5);
+    expect(out.script.durationSec).toBeCloseTo(30, 5);
     expect(p.calls.json.filter((x) => x === "script_revise")).toHaveLength(1);
   });
 });

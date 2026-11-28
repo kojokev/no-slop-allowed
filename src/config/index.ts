@@ -19,7 +19,15 @@ const Role = z.object({
 const Ms = z.number().int().positive();
 
 export const ConfigSchema = z.object({
-  run: z.object({ defaultCount: z.number().int().min(1), targetMs: Ms, hardCapMs: Ms, watchdogMs: Ms, fps: z.literal(30) }),
+  run: z.object({
+    defaultCount: z.number().int().min(1),
+    targetMs: Ms,
+    hardCapMs: Ms,
+    watchdogMs: Ms,
+    fps: z.literal(30),
+    /** Every video's length in seconds (B1–B6 spec run-wide constraint); null lets the format cards decide. */
+    lengthSec: z.tuple([z.number().positive(), z.number().positive()]).nullable(),
+  }),
   budgets: z.object({
     research: Ms,
     concepts: Ms,

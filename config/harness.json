@@ -5,6 +5,7 @@
     "targetMs": 720000,
     "hardCapMs": 900000,
     "watchdogMs": 990000,
+    "lengthSec": [30, 45],
     "fps": 30
   },
   "budgets": {

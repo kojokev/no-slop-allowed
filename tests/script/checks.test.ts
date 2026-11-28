@@ -102,3 +102,19 @@ describe("shot rows (spec §2.4)", () => {
     expect(fixed.shots[0].light).toBe(s.styleRules.lighting);
   });
 });
+
+describe("run-wide length range (spec: 30–45 s, config run.lengthSec)", () => {
+  test("a script inside ±10% of its target but under 30 s fails the range check", () => {
+    const s = script({ shots: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => shot(`s${i}`, 2.6)) }); // 26 + 2 = 28 s
+    const problems = checkScript(s, card, dossier(), "EP-133 K.O. II", { endCardSec: 2, targetSec: 30, lengthRange: [30, 45] }).join(" ");
+    expect(problems).toMatch(/outside 30–45/);
+  });
+
+  test("targetFor clamps a format's length into the run range", async () => {
+    const { targetFor } = await import("../../src/script/checks");
+    expect(targetFor(card, undefined, [30, 45])).toBe(30); // tiktok card says 15
+    expect(targetFor(loadFormatCards().explainer, undefined, [30, 45])).toBe(45);
+    expect(targetFor(card, undefined, null)).toBe(15);
+    expect(targetFor(card, 20, [30, 45])).toBe(20); // a length stated in the brief wins
+  });
+});
