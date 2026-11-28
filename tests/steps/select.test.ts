@@ -62,3 +62,29 @@ describe("selectStep", () => {
     expect(new Set(out.selected.map((c) => c.tags.style)).size).toBe(3);
   });
 });
+
+describe("selectStep never delivers fewer than n", () => {
+  test("a same-idea drop that would leave fewer than n keeps the dropped concept", async () => {
+    const pool = [sc("c1", 4.8, "ugc", "tiktok", "a1"), sc("c2", 4.6, "kinetic_type", "linkedin", "a2")];
+    const p = fakeProviders({
+      same_idea: () => ({ pairs: [{ a: "c1", b: "c2", reason: "same" }] }),
+      sharpen: () => ({ idea: "s", hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [] }),
+    });
+    const d = deps(p);
+    const out = await selectStep(pool, 2, testCtx(), { ...d, config: { ...d.config, loops: { ...d.config.loops, maxPools: 1 } } });
+    expect(out.selected).toHaveLength(2);
+  });
+
+  test("a pool smaller than n is topped up with kinetic-type clones of the best concepts", async () => {
+    const pool = [sc("c1", 4.8, "ugc", "tiktok", "a1")];
+    const p = fakeProviders({
+      same_idea: () => ({ pairs: [] }),
+      sharpen: () => ({ idea: "s", hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [] }),
+    });
+    const d = deps(p);
+    const out = await selectStep(pool, 3, testCtx(), { ...d, config: { ...d.config, loops: { ...d.config.loops, maxPools: 1 } } });
+    expect(out.selected).toHaveLength(3);
+    expect(new Set(out.selected.map((c) => c.id)).size).toBe(3);
+    expect(out.selected.filter((c) => c.tags.style === "kinetic_type").length).toBeGreaterThanOrEqual(2);
+  });
+});

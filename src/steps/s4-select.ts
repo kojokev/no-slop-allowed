@@ -85,8 +85,22 @@ export async function selectStep(
         return [ca.quality < cb.quality ? a : b];
       }),
     );
-    if (drop.size) res = selectConcepts(pool.filter((c) => !drop.has(c.id)), n, opts);
+    if (drop.size) {
+      const without = selectConcepts(pool.filter((c) => !drop.has(c.id)), n, opts);
+      // A near-duplicate beats a missing video.
+      if (without.selected.length >= res.selected.length) res = without;
+    }
   }
+
+  // Last resort: top up with kinetic-type versions of the best picks (code-rendered, so always makeable).
+  const picked = [...res.selected];
+  for (let i = 0; picked.length < n && res.selected.length > 0; i++) {
+    const src = res.selected[i % res.selected.length];
+    const locked = d.brief.constraints.format;
+    const format = locked ?? (d.cards.formats[src.tags.format].suitedStyles.includes("kinetic_type") ? src.tags.format : "linkedin");
+    picked.push({ ...src, id: `${src.id}-k${i + 1}`, tags: { ...src.tags, style: "kinetic_type", format, modality: "code" } });
+  }
+  if (picked.length > res.selected.length) res = { ...res, selected: picked, relaxations: [...res.relaxations, "fill:hard_fail"] };
 
   const dossierText = dossierBlock(d.dossier, d.brief);
   const selected = await Promise.all(

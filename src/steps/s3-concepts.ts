@@ -138,7 +138,8 @@ export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b:
       ...c,
       quality: js.length ? avg(js.map(meanScore)) : 0,
       scores,
-      hardFails: [...new Set(js.flatMap((j) => j.hardFails))],
+      // A hard fail counts only when a majority of the personas that answered flag it (one strict judge shouldn't veto).
+      hardFails: [...new Set(js.flatMap((j) => j.hardFails))].filter((f) => js.filter((j) => j.hardFails.includes(f)).length >= Math.floor(js.length / 2) + 1),
       fixes: js.flatMap((j) => j.fixes),
     } satisfies ScoredConcept;
   });

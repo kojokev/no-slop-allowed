@@ -125,3 +125,32 @@ describe("selectConcepts", () => {
     expect(r.short).toBe(1);
   });
 });
+
+describe("selectConcepts always reaches n when the pool has n concepts", () => {
+  test("fills below the floor, then from hard-failed concepts, logging each fill", () => {
+    const pool = [
+      c(4.2, { style: "ugc" }),
+      c(2.5, { style: "cinematic", format: "linkedin", angle: "a2" }),
+      c(3.9, { style: "documentary", format: "explainer", angle: "a3" }, { hardFails: ["factual_error"] }),
+    ];
+    const r = selectConcepts(pool, 3, { history: [] });
+    expect(r.selected).toHaveLength(3);
+    expect(r.short).toBe(0);
+    expect(r.relaxations).toContain("fill:below_floor");
+    expect(r.relaxations).toContain("fill:hard_fail");
+  });
+});
+
+describe("repeat_style under a locked format", () => {
+  test("only structure and angle must differ when the format is locked", () => {
+    const pool = [
+      c(4.5, { style: "ugc", format: "linkedin", structure: "demo", angle: "a1" }),
+      c(4.4, { style: "kinetic_type", format: "linkedin", structure: "list", angle: "a2" }),
+      c(4.3, { style: "ugc", format: "linkedin", structure: "narrative", angle: "a3" }),
+    ];
+    const r = selectConcepts(pool, 3, { history: [], lockedFormat: "linkedin" });
+    expect(r.selected).toHaveLength(3);
+    expect(r.relaxations).toContain("repeat_style");
+    expect(r.relaxations).not.toContain("fill:below_floor");
+  });
+});

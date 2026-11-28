@@ -43,6 +43,10 @@ if (resume) {
   for (const r of results) {
     console.log(`\n== ${r.brief} (${r.seconds.toFixed(0)}s)`);
     if (r.error) console.log(`   FAILED: ${r.error}`);
+    if (r.summary && r.summary.videos.length < count) {
+      console.log(`   WARNING: delivered ${r.summary.videos.length}/${count} videos`);
+      process.exitCode = 1;
+    }
     for (const v of r.summary?.videos ?? []) console.log(`${v.top_pick ? "★" : " "} ${v.rank}. ${v.path}  [${v.format}/${v.style}] ${v.score.toFixed(2)}  ${v.idea}`);
   }
   if (results.some((r) => r.error)) process.exitCode = 1;

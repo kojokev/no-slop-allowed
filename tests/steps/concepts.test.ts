@@ -73,7 +73,7 @@ describe("angles", () => {
 });
 
 describe("conceptPool", () => {
-  test("averages the three personas and unions their hard fails", async () => {
+  test("averages the three personas; a single persona's hard fail does not count", async () => {
     const slots = [
       { format: "tiktok" as const, style: "ugc" as const },
       { format: "linkedin" as const, style: "kinetic_type" as const },
@@ -105,7 +105,7 @@ describe("conceptPool", () => {
     expect(pool[0].tags.format).toBe("tiktok");
     expect(pool[0].tags.style).toBe("ugc");
     expect(pool[0].quality).toBeCloseTo((3 + 4 + 5) / 3, 5);
-    expect(pool[1].hardFails).toEqual(["logo_swap"]);
+    expect(pool[1].hardFails).toEqual([]);
     expect(pool[0].fixes.length).toBe(3);
     expect(p.calls.json.filter((n) => n === "concepts_panel")).toHaveLength(3);
   });
@@ -113,4 +113,29 @@ describe("conceptPool", () => {
 
 test("STYLE_IDS covers every style card", () => {
   expect(Object.keys(cards.styles).sort()).toEqual([...STYLE_IDS].sort());
+});
+
+describe("panel hard fails need a majority", () => {
+  test("a hard fail flagged by only one of three personas does not exclude the concept", async () => {
+    const slots = [{ format: "tiktok" as const, style: "ugc" as const }];
+    let persona = 0;
+    const p = fakeProviders({
+      concepts_draft: () => ({ concepts: [{ idea: "x", hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [], tags: { angle: "a1" } }] }),
+      concepts_panel: () => {
+        persona++;
+        return {
+          judgments: [{
+            conceptId: "c1",
+            scores: Object.fromEntries(["hook", "specificity", "surprise", "format_fit", "makeability"].map((k) => [k, { score: 4, reason: "" }])),
+            hardFails: persona === 1 ? ["needs_missing_asset"] : persona === 2 ? ["logo_swap"] : persona === 3 ? ["logo_swap"] : [],
+            fixes: [],
+          }],
+        };
+      },
+    });
+    const pool = await conceptPool(slots, [{ id: "a1", truth: "t", audience: "x", emotion: "y", evidence: "z" }], dossier(), brief(), p, testCtx(), {
+      cards, provocations: loadProvocations(), history: [], rng: makeRng(1), config: loadConfig(),
+    });
+    expect(pool[0].hardFails).toEqual(["logo_swap"]);
+  });
 });

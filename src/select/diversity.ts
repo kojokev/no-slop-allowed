@@ -11,7 +11,7 @@ export function tagDifference(a: ConceptTags, b: ConceptTags): number {
   return TAG_KEYS.filter((k) => a[k] !== b[k]).length / TAG_KEYS.length;
 }
 
-export type Relaxation = "angles" | "formats" | "floor:3.0" | "repeat_style";
+export type Relaxation = "angles" | "formats" | "floor:3.0" | "repeat_style" | "fill:below_floor" | "fill:hard_fail";
 const ORDER: Relaxation[] = ["angles", "formats", "floor:3.0", "repeat_style"];
 
 export type SelectOpts = {
@@ -55,7 +55,8 @@ function pick(pool: ScoredConcept[], n: number, o: SelectOpts, rules: Rules): { 
       allowed = remaining.filter((c) =>
         selected
           .filter((s) => s.tags.style === c.tags.style)
-          .every((s) => s.tags.format !== c.tags.format && s.tags.structure !== c.tags.structure && s.tags.angle !== c.tags.angle),
+          // Under a locked format every concept shares the format, so only structure and angle must differ.
+          .every((s) => (o.lockedFormat || s.tags.format !== c.tags.format) && s.tags.structure !== c.tags.structure && s.tags.angle !== c.tags.angle),
       );
     }
     if (allowed.length === 0) break;
@@ -86,6 +87,16 @@ export function selectConcepts(pool: ScoredConcept[], n: number, o: SelectOpts):
       if (step === "floor:3.0") rules.floor = o.floorRelaxed ?? 3.0;
       if (step === "repeat_style") rules.repeatStyle = true;
       res = pick(pool, n, o, rules);
+    }
+    // Terminal fill (spec: a run always delivers N): below-floor concepts first, then hard-failed ones, best first.
+    const remaining = pool.filter((c) => !res.selected.includes(c) && (!o.lockedFormat || c.tags.format === o.lockedFormat)).sort((a, b) => b.quality - a.quality);
+    for (const [kind, group] of [
+      ["fill:below_floor", remaining.filter((c) => c.hardFails.length === 0)],
+      ["fill:hard_fail", remaining.filter((c) => c.hardFails.length > 0)],
+    ] as const) {
+      if (res.selected.length >= n || group.length === 0) continue;
+      res.selected.push(...group.slice(0, n - res.selected.length));
+      relaxations.push(kind);
     }
   }
   return { selected: res.selected, relaxations, short: Math.max(0, n - res.selected.length), unmet: res.unmet };
