@@ -150,8 +150,8 @@ export async function rescueBranch(n: number, concept: Concept, deps: BranchDeps
 async function emergency(n: number, concept: Concept, dir: string, deps: BranchDeps, ctx: (n: string) => StepCtx, err: unknown): Promise<BranchResult> {
   const c = ctx("branch.emergency");
   c.step.set({ decision: `emergency: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
-  const words = concept.hook.split(/\s+/);
-  const lines = [words.slice(0, 4).join(" "), words.slice(4, 8).join(" ")].filter(Boolean);
+  // Brand copy, never the concept's production notes.
+  const lines = [deps.brief.name, deps.dossier.brand.tagline].filter((x): x is string => !!x);
   const pal = deps.dossier.brand.palette;
   const t: Timeline = {
     aspect: deps.cards.formats[concept.tags.format].aspect,

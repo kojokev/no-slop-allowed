@@ -30,7 +30,9 @@ type Draft = z.infer<typeof Draft>;
 
 /** Last-resort script: the concept's beats as kinetic type in the brand palette (code-rendered, always makeable). */
 export function typeOnlyScript(c: Concept, d: Dossier, b: Brief, format: Cards["formats"][keyof Cards["formats"]], endCardSec: number, targetSec: number): Script {
-  const beats = [c.hook, ...c.structure].filter(Boolean);
+  // On-screen lines come from the brand's own copy and facts, never from the concept's production notes.
+  const copy = [d.brand.tagline, ...d.brand.copySamples, ...d.product.distinctive, b.name].filter((x): x is string => !!x && x.length <= 60);
+  const beats = copy.length ? copy : [b.name];
   const shotsSec = targetSec - endCardSec;
   const n = Math.max(beats.length, Math.ceil(shotsSec / format.maxShotSec));
   const pal = d.brand.palette;
@@ -50,6 +52,7 @@ export function typeOnlyScript(c: Concept, d: Dossier, b: Brief, format: Cards["
     aspect: format.aspect,
     durationSec: targetSec,
     beats: beats.map((t, i) => ({ label: `beat ${i + 1}`, text: t })),
+    // (type-only fallback: built from brand copy)
     music: { mood: "minimal, confident, modern", bpm: 100, lengthSec: targetSec + 1 },
     styleRules: { palette: { bg: pal[1] ?? "#111111", fg: pal[2] ?? "#f5f0e6", accent: pal[0] ?? "#ff5a1f" }, lighting: "n/a", lens: "n/a", texture: "flat", typeTreatment: "kinetic" },
     fontFamily: "Inter",

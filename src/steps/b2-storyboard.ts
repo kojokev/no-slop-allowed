@@ -140,8 +140,9 @@ export async function storyboard(inputScript: Script, d: Dossier, p: Providers, 
       return { ...shot, method: "real_asset" as const, assetRef: photo.path };
     }
     delete frames[shot.id];
-    const line = shot.overlay ?? shot.see.split(/[.,;]/)[0].slice(0, 36);
-    return { ...shot, method: "code_scene" as const, codeScene: { component: "kinetic_type" as const, props: { lines: [line] } } };
+    // With on-screen copy, show it as type; otherwise leave the shot frameless so the edit holds a neighbouring frame.
+    if (!shot.overlay) return shot;
+    return { ...shot, method: "code_scene" as const, codeScene: { component: "kinetic_type" as const, props: { lines: [shot.overlay] } } };
   };
   const renderCode = async (shot: Shot) => {
     const t = buildTimeline({ ...script, shots: [shot] }, { frames: {} }, {}, config);

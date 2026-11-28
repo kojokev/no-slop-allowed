@@ -10,11 +10,25 @@ import { brandFont } from "./fonts";
 
 const asLines = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === "string" ? [v] : []);
 
+/** On-screen line over footage: always on a plate in the background colour, so it reads over any image. */
 const Overlay: React.FC<{ text: string; t: Timeline }> = ({ text, t }) => {
   const { width } = useVideoConfig();
   return (
-    <AbsoluteFill style={{ justifyContent: "flex-start", alignItems: "flex-start", padding: width * 0.07, paddingTop: width * 0.18 }}>
-      <div style={{ color: t.palette.fg, fontSize: width * 0.07, fontWeight: 800, lineHeight: 1.05, maxWidth: width * 0.8, textShadow: "0 2px 24px rgba(0,0,0,0.45)" }}>{text}</div>
+    <AbsoluteFill style={{ justifyContent: "flex-start", alignItems: "flex-start", padding: width * 0.06, paddingTop: width * 0.16 }}>
+      <div
+        style={{
+          color: t.palette.fg,
+          background: `${t.palette.bg}e0`,
+          fontSize: width * 0.062,
+          fontWeight: 800,
+          lineHeight: 1.08,
+          maxWidth: width * 0.84,
+          padding: `${width * 0.02}px ${width * 0.03}px`,
+          borderRadius: width * 0.012,
+        }}
+      >
+        {text}
+      </div>
     </AbsoluteFill>
   );
 };

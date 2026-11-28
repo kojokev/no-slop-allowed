@@ -2,6 +2,7 @@
 import type { Config } from "../config";
 import type { CaptionCue, Script, Timeline } from "../core/types";
 import type { MediaOut } from "../providers/types";
+import { legiblePalette } from "./legible";
 
 type Motion = NonNullable<Timeline["shots"][number]["motion"]>;
 const CYCLE: Motion[] = ["push_in", "pan_left", "pull_out", "pan_right"];
@@ -34,6 +35,20 @@ export function wrapLines(lines: string[], max = 14): string[] {
 
 const asLines = (v: unknown): string[] => (Array.isArray(v) ? v.map(String).filter(Boolean) : typeof v === "string" && v ? [v] : []);
 
+/** The closest earlier (then later) shot with a still, for shots that have nothing of their own. */
+function neighbourFrame(s: Script, m: TimelineMedia, i: number): string | undefined {
+  for (let d = 1; d < s.shots.length; d++) {
+    for (const j of [i - d, i + d]) {
+      const id = s.shots[j]?.id;
+      const url = id ? m.frames[id]?.url : undefined;
+      if (url) return url;
+    }
+  }
+  return undefined;
+}
+
+const brandLine = (s: Script) => s.endCard.line;
+
 export type TimelineMedia = {
   frames: Record<string, { url?: string; path: string }>;
   clips?: Record<string, MediaOut | null>;
@@ -48,7 +63,7 @@ export function buildTimeline(s: Script, m: TimelineMedia, brand: { logoUrl?: st
     aspect: s.aspect,
     fps: 30,
     fontFamily: s.fontFamily,
-    palette: s.styleRules.palette,
+    palette: legiblePalette(s.styleRules.palette),
     shots: s.shots.map((shot, i) => {
       const base = { id: shot.id, durationSec: shot.durationSec, ...(shot.overlay ? { overlay: shot.overlay } : {}) };
       const clip = m.clips?.[shot.id];
@@ -57,14 +72,19 @@ export function buildTimeline(s: Script, m: TimelineMedia, brand: { logoUrl?: st
         if (shot.codeScene.component !== "kinetic_type") return { ...base, kind: "code" as const, code: shot.codeScene };
         // Safety net: a type scene with no lines takes its overlay (and then doesn't repeat it as an overlay).
         const own = asLines(shot.codeScene.props.lines);
-        const lines = wrapLines(own.length ? own : [shot.overlay ?? shot.see.split(/[.,;]/)[0]]);
+        const lines = wrapLines(own.length ? own : [shot.overlay ?? brandLine(s)]);
         const { overlay: _drop, ...rest } = base as typeof base & { overlay?: string };
-        return { ...(own.length ? base : rest), kind: "code" as const, code: { ...shot.codeScene, props: { ...shot.codeScene.props, lines } } };
+        // The card already says it: don't repeat the overlay on top of it.
+        const repeats = !own.length || (shot.overlay ?? "").trim().toLowerCase() === own.join(" ").trim().toLowerCase();
+        return { ...(repeats ? rest : base), kind: "code" as const, code: { ...shot.codeScene, props: { ...shot.codeScene.props, lines } } };
       }
       const frame = m.frames[shot.id];
       if (frame?.url) return { ...base, kind: "still" as const, src: frame.url, motion: motionFor(shot.camera, i) };
-      // Nothing usable: a type card carrying the shot's overlay (or a short description) keeps the cut intact.
-      return { ...base, kind: "code" as const, code: { component: "kinetic_type" as const, props: { lines: [shot.overlay ?? shot.see.split(/[.,;]/)[0].slice(0, 36)] } } };
+      // Nothing usable. With an overlay, show it as type; otherwise hold a neighbouring frame (never print camera notes).
+      if (shot.overlay) return { ...base, kind: "code" as const, code: { component: "kinetic_type" as const, props: { lines: wrapLines([shot.overlay]) } } };
+      const near = neighbourFrame(s, m, i);
+      if (near) return { ...base, kind: "still" as const, src: near, motion: motionFor("", i + 1) };
+      return { ...base, kind: "code" as const, code: { component: "kinetic_type" as const, props: { lines: wrapLines([brandLine(s)]) } } };
     }),
     ...(m.captions?.length ? { captions: m.captions } : {}),
     ...(m.musicUrl ? { musicUrl: m.musicUrl } : {}),

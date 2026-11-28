@@ -65,7 +65,7 @@ export function repairScript(s: Script, card: FormatCard, d: Dossier, brandName:
       shot = { ...rest, method: "ai_video" as const };
     }
     if (shot.method === "code_scene" && !shot.codeScene) {
-      shot = { ...shot, codeScene: { component: "kinetic_type" as const, props: { lines: [shot.overlay ?? shot.see.split(/[.,;]/)[0].slice(0, 40)] } } };
+      shot = { ...shot, codeScene: { component: "kinetic_type" as const, props: { lines: [shot.overlay ?? s.endCard.line] } } };
     }
     return { ...shot, durationSec: clamp(shot.durationSec) };
   });

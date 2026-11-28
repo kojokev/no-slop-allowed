@@ -53,3 +53,34 @@ describe("wrapLines", () => {
     expect(wrapLines(["Pocket", "sampler"], 14)).toEqual(["Pocket", "sampler"]);
   });
 });
+
+describe("legibility and fallback text", () => {
+  test("buildTimeline always ships a legible palette", () => {
+    const s = { ...script, styleRules: { ...script.styleRules, palette: { bg: "#101010", fg: "#151515", accent: "#191919" } } };
+    const t = buildTimeline(s, { frames: {} }, {}, loadConfig());
+    expect(t.palette.fg).toBe("#ffffff");
+    expect(t.palette.accent).toBe("#ffffff");
+  });
+
+  test("a shot with no media and no overlay repeats its neighbour's frame instead of printing camera notes", () => {
+    const s = {
+      ...script,
+      shots: [
+        { id: "a", durationSec: 2, see: "Wide shot of a commuter", camera: "static", method: "ai_video" as const, showsProduct: false, transition: "cut" },
+        { id: "b", durationSec: 2, see: "Black screen, slow fade", camera: "static", method: "ai_video" as const, showsProduct: false, transition: "cut" },
+      ],
+    };
+    const t = buildTimeline(s, { frames: { a: { url: "https://f/a.png", path: "/a.png" } } }, {}, loadConfig());
+    expect(t.shots[1]).toMatchObject({ kind: "still", src: "https://f/a.png" });
+    expect(JSON.stringify(t)).not.toContain("Black screen");
+  });
+
+  test("a type card whose lines repeat the overlay drops the overlay", () => {
+    const s = {
+      ...script,
+      shots: [{ id: "k", durationSec: 2, see: "x", camera: "static", method: "code_scene" as const, showsProduct: false, transition: "cut", overlay: "Make a beat", codeScene: { component: "kinetic_type" as const, props: { lines: ["Make a beat"] } } }],
+    };
+    const t = buildTimeline(s, { frames: {} }, {}, loadConfig());
+    expect(t.shots[0].overlay).toBeUndefined();
+  });
+});
