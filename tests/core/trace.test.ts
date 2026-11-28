@@ -69,3 +69,26 @@ describe("Tracer write ordering", () => {
     expect(trace.output_video).toBe("v.mp4");
   });
 });
+
+describe("Tracer live status", () => {
+  test("a step is running until it ends, and an in-flight tool call is visible before it returns", async () => {
+    const dir = newRunDir();
+    const tracer = new Tracer(dir, { brief: "b", run_id: "r", config: {} });
+    const step = tracer.step("B2.storyboard", { stage: "branch", branch: 1 });
+    let release!: () => void;
+    const pending = step.call("fal:seedream", { p: 1 }, () => new Promise<string>((r) => (release = () => r("ok"))));
+    await new Promise((r) => setTimeout(r, 1300));
+    const mid = JSON.parse(readFileSync(join(dir, "traces.json"), "utf8"));
+    expect(mid.steps[0].status).toBe("running");
+    expect(mid.steps[0].tool_calls[0].status).toBe("running");
+    expect(typeof mid.steps[0].tool_calls[0].started_at).toBe("string");
+    release();
+    await pending;
+    step.end();
+    await tracer.finish({ output_videos: [], output_video: null });
+    const end = JSON.parse(readFileSync(join(dir, "traces.json"), "utf8"));
+    expect(end.steps[0].status).toBe("done");
+    expect(typeof end.steps[0].ended_at).toBe("string");
+    expect(end.steps[0].tool_calls[0].status).toBe("done");
+  });
+});

@@ -28,6 +28,7 @@ if (!process.env.FAL_KEY) {
   process.exit(1);
 }
 
+console.log("Watch it live: run `npm run ui` in another terminal, then open http://localhost:4173\n");
 const t0 = Date.now();
 if (resume) {
   const meta = await readRunMeta(resume);

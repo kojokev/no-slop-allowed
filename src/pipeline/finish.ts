@@ -1,5 +1,5 @@
 /** B4 → B5 (→ B6 in review.ts): the default way a branch turns its storyboard into a finished video. */
-import { copyFile } from "node:fs/promises";
+import { copyFile, writeFile } from "node:fs/promises";
 import { meanScore } from "../judges/rubrics";
 import { review } from "../steps/b6-review";
 import { join } from "node:path";
@@ -38,6 +38,7 @@ async function produceEditReview(a: FinishArgs) {
   }
   const prod = await produce(sb.script, sb.frames, deps.dossier, deps.p, c, { config: deps.config, captions: deps.cards.formats[sb.script.format].captions });
   c.step.end();
+  await writeFile(join(dir, "production.json"), JSON.stringify(prod, null, 2)).catch(() => undefined);
 
   const e = a.ctx("B5.edit");
   e.clock.startStep("edit");
@@ -48,6 +49,7 @@ async function produceEditReview(a: FinishArgs) {
   r.clock.startStep("review");
   const rv = await review(cuts, sb.script, prod, sb.frames, deps.p, r, { config: deps.config, render: deps.render, dossier: deps.dossier, dir }).catch(() => null);
   r.step.end();
+  if (rv) await writeFile(join(dir, "review.json"), JSON.stringify({ picked: rv.finalPath.split("/").pop(), result: rv.result, edits: rv.edits }, null, 2)).catch(() => undefined);
 
   const finalPath = join(dir, "final.mp4");
   const picked = rv?.finalPath ?? cuts.cutA;

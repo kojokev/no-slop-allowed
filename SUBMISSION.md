@@ -45,6 +45,8 @@ npm run make -- hidden/*.md --count 3            # several briefs in parallel
 npm run make -- briefs/02-nike.md --dev          # cheap models for testing
 npm run make -- briefs/02-nike.md --config my.json   # override any tunable
 npm run make -- --resume outputs/<brief>/<run-id>
+
+npm run ui                                       # live dashboard at http://localhost:4173
 ```
 
 Outputs: `outputs/<brief>/<run-id>/videos/01-….mp4` (rank order; the top pick is marked in `summary.json`), `traces.json`, plus per-branch `storyboard.png`, `animatic.mp4` and `script.json`.

@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Run monitor</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Crect width=%2716%27 height=%2716%27 rx=%273%27 fill=%27%232d6be4%27/%3E%3Crect x=%273%27 y=%276%27 width=%2710%27 height=%274%27 rx=%271%27 fill=%27white%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --table: #edf0f3;      /* light-table surface */
+    --sheet: #f8f9fb;      /* panels */
+    --ink: #1b2330;
+    --ink-2: #4a5566;
+    --ink-3: #8592a6;
+    --rule: #d5dbe3;
+    --track: #e2e7ed;
+    --run: #2d6be4;        /* tally blue: in progress */
+    --run-soft: #d7e4fb;
+    --done: #3c4a5e;
+    --fallback: #c27a00;   /* amber: fell back */
+    --fallback-soft: #f6e6c5;
+    --error: #c4122f;      /* red: failed */
+    --error-soft: #f8d7dd;
+    --ok: #1f7a4d;
+    --radius-s: 4px;
+    --radius-m: 8px;
+    font-family: "Barlow", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --table: #161b22; --sheet: #1d242e; --ink: #e8edf3; --ink-2: #b4bfcd; --ink-3: #7d8a9c;
+      --rule: #2c3644; --track: #252e3a; --run-soft: #1e3360; --done: #9aa8bb;
+      --fallback-soft: #4a3610; --error-soft: #4d1520;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--table); line-height: 1.45; font-size: 15px; }
+  a { color: inherit; }
+  button, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--run); outline-offset: 2px; }
+
+  .app { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+  aside { border-right: 1px solid var(--rule); padding: 20px 14px; background: var(--sheet); overflow-y: auto; max-height: 100vh; position: sticky; top: 0; }
+  aside h2 { font: 600 13px/1 "Barlow Semi Condensed", sans-serif; color: var(--ink-3); margin: 0 4px 10px; letter-spacing: .02em; }
+  .follow { display: flex; gap: 8px; align-items: center; margin: 0 4px 16px; font-size: 14px; color: var(--ink-2); }
+  .runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+  .runs button { width: 100%; text-align: left; background: none; border: 0; border-radius: var(--radius-s); padding: 8px 10px; cursor: pointer; display: grid; gap: 2px; }
+  .runs button:hover { background: var(--track); }
+  .runs button[aria-current="true"] { background: var(--run-soft); }
+  .runs .rname { font-weight: 600; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+  .runs .rmeta { font-size: 12.5px; color: var(--ink-3); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; margin-top: 6px; }
+  .dot.running { background: var(--run); box-shadow: 0 0 0 3px var(--run-soft); }
+  .dot.done { background: var(--ok); }
+  .dot.stopped { background: var(--ink-3); }
+
+  main { padding: 24px 28px 64px; min-width: 0; }
+  header.run { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; margin-bottom: 18px; }
+  header.run h1 { font: 700 30px/1.1 "Barlow Semi Condensed", sans-serif; margin: 0 0 4px; }
+  header.run .sub { color: var(--ink-2); font-size: 14px; }
+  .facts { display: flex; gap: 28px; flex-wrap: wrap; }
+  .fact { display: grid; }
+  .fact b { font: 600 22px/1.1 "Barlow Semi Condensed", sans-serif; }
+  .fact span { font-size: 12.5px; color: var(--ink-3); }
+  .fact.over b { color: var(--error); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 99px; background: var(--track); }
+  .pill.running { background: var(--run-soft); color: var(--run); }
+  .pill.done { color: var(--ok); }
+
+  /* The edit-suite timeline: the one bold element. */
+  .timeline { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-m); padding: 14px 16px 10px; margin-bottom: 14px; }
+  .tl-grid { position: relative; display: grid; grid-template-columns: 92px 1fr; row-gap: 6px; }
+  .tl-label { font: 600 13px/28px "Barlow Semi Condensed", sans-serif; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+  .tl-track { position: relative; height: 28px; background: var(--track); border-radius: var(--radius-s); }
+  .seg { position: absolute; top: 3px; bottom: 3px; border-radius: 3px; background: var(--done); color: #fff; font: 600 11.5px/22px "Barlow Semi Condensed", sans-serif; padding: 0 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: default; min-width: 3px; }
+  .seg.running { background: var(--run); background-image: repeating-linear-gradient(-45deg, transparent 0 6px, rgba(255,255,255,.18) 6px 12px); background-size: 34px 34px; animation: crawl 1.2s linear infinite; }
+  .seg.fallback { background: var(--fallback); }
+  .seg.haserr { box-shadow: inset 0 0 0 2px var(--error); }
+  @keyframes crawl { to { background-position: 34px 0; } }
+  @media (prefers-reduced-motion: reduce) { .seg.running { animation: none; } }
+  .tl-axis { grid-column: 2; position: relative; height: 18px; font-size: 11.5px; color: var(--ink-3); }
+  .tl-axis span { position: absolute; transform: translateX(-50%); }
+  .tl-overlay { position: absolute; top: 0; bottom: 18px; left: 92px; right: 0; pointer-events: none; }
+  .playhead { position: absolute; top: -4px; bottom: 0; width: 2px; background: var(--run); }
+  .playhead::before { content: attr(data-t); position: absolute; top: -16px; left: 50%; transform: translateX(-50%); font: 700 11px/1 "Barlow Semi Condensed", sans-serif; color: var(--run); background: var(--sheet); padding: 1px 3px; }
+  .cap { position: absolute; top: -4px; bottom: 0; border-left: 2px dashed var(--error); }
+  .cap::before { content: "15 min cap"; position: absolute; top: -16px; left: 4px; font: 600 11px/1 "Barlow Semi Condensed", sans-serif; color: var(--error); white-space: nowrap; }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-3); margin-top: 6px; }
+  .legend i { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-right: 5px; vertical-align: 0; }
+
+  .waiting { display: flex; gap: 8px 10px; flex-wrap: wrap; align-items: center; margin-bottom: 22px; font-size: 14px; min-height: 30px; }
+  .waiting .who { color: var(--ink-3); font-size: 13px; }
+  .call { display: inline-flex; gap: 6px; align-items: baseline; background: var(--sheet); border: 1px solid var(--rule); border-radius: 99px; padding: 3px 11px; }
+  .call b { font-weight: 600; }
+  .call .t { color: var(--run); font-weight: 600; }
+  .call.slow .t { color: var(--fallback); }
+
+  section { margin-bottom: 30px; }
+  section > h2 { font: 700 19px/1.2 "Barlow Semi Condensed", sans-serif; margin: 0 0 12px; }
+  .videos { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; align-items: start; }
+  .video { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-m); overflow: hidden; }
+  .video .top { padding: 14px 16px 10px; }
+  .video h3 { margin: 0 0 6px; font: 700 18px/1.15 "Barlow Semi Condensed", sans-serif; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .tag { font: 600 12px/1 "Barlow Semi Condensed", sans-serif; padding: 4px 8px; border-radius: var(--radius-s); background: var(--track); color: var(--ink-2); }
+  .star { color: var(--fallback); }
+  .idea { font-size: 14.5px; margin: 0 0 8px; }
+  .hook { font-size: 13.5px; color: var(--ink-2); margin: 0; }
+  .hook b { font-weight: 600; color: var(--ink); }
+  .media { background: #0e1116; display: grid; place-items: center; min-height: 140px; }
+  .media video { width: 100%; max-height: 520px; display: block; background: #000; }
+  .media .empty { color: #8592a6; font-size: 13.5px; padding: 40px 16px; text-align: center; }
+  .board { display: block; width: 100%; cursor: zoom-in; border-top: 1px solid var(--rule); }
+  .stages { list-style: none; margin: 0; padding: 10px 16px 14px; display: grid; gap: 5px; font-size: 13.5px; }
+  .stages li { display: grid; grid-template-columns: 16px 92px 1fr; gap: 6px; align-items: baseline; }
+  .stages .st { width: 9px; height: 9px; border-radius: 50%; background: var(--track); align-self: center; }
+  .stages .st.done { background: var(--done); }
+  .stages .st.running { background: var(--run); }
+  .stages .st.fallback { background: var(--fallback); }
+  .stages .st.error { background: var(--error); }
+  .stages .nm { font-weight: 600; }
+  .stages .dc { color: var(--ink-2); overflow-wrap: anywhere; }
+  .tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+  .tabs button { background: none; border: 0; padding: 5px 10px; border-radius: var(--radius-s) var(--radius-s) 0 0; font-size: 13px; color: var(--ink-2); cursor: pointer; }
+  .tabs button[aria-pressed="true"] { background: #0e1116; color: #e8edf3; }
+
+  .two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; align-items: start; }
+  .panel { background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-m); padding: 14px 16px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th { text-align: left; font: 600 12.5px/1.2 "Barlow Semi Condensed", sans-serif; color: var(--ink-3); padding: 0 8px 8px 0; }
+  td { padding: 7px 8px 7px 0; border-top: 1px solid var(--rule); vertical-align: top; }
+  tr.picked td:first-child { box-shadow: inset 3px 0 0 var(--run); padding-left: 8px; }
+  .q { display: flex; gap: 6px; align-items: center; }
+  .q i { display: block; height: 6px; border-radius: 3px; background: var(--done); }
+  .hf { color: var(--error); font-size: 12.5px; }
+  .log { list-style: none; margin: 0; padding: 0; font-size: 13.5px; display: grid; gap: 0; max-height: 520px; overflow-y: auto; }
+  .log li { padding: 7px 0; border-top: 1px solid var(--rule); display: grid; grid-template-columns: 50px 1fr; gap: 8px; }
+  .log li:first-child { border-top: 0; }
+  .log time { color: var(--ink-3); }
+  .log .err { color: var(--error); }
+  .log .fb { color: var(--fallback); }
+  .facts-list { margin: 0; padding-left: 18px; font-size: 14px; }
+  .swatches { display: flex; gap: 4px; margin: 8px 0; }
+  .swatches i { width: 22px; height: 22px; border-radius: var(--radius-s); border: 1px solid var(--rule); }
+  .muted { color: var(--ink-3); }
+  .blank { padding: 80px 0; max-width: 60ch; }
+  .blank h1 { font: 700 30px/1.1 "Barlow Semi Condensed", sans-serif; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 13px; background: var(--track); padding: 1px 5px; border-radius: 3px; }
+
+  .frames { display: grid; grid-auto-flow: column; grid-auto-columns: 92px; gap: 6px; overflow-x: auto; padding: 10px 16px 4px; border-top: 1px solid var(--rule); }
+  .frame { display: grid; gap: 3px; font-size: 11.5px; color: var(--ink-3); }
+  .frame img, .frame video { width: 92px; height: 120px; object-fit: cover; border-radius: var(--radius-s); background: var(--track); cursor: zoom-in; display: block; }
+  .frame .fallback-mark { color: var(--fallback); }
+  .audio { display: grid; gap: 6px; padding: 8px 16px; border-top: 1px solid var(--rule); font-size: 13px; color: var(--ink-2); }
+  .audio audio { width: 100%; height: 32px; }
+  details.more { border-top: 1px solid var(--rule); padding: 8px 16px; font-size: 13.5px; }
+  details.more summary { cursor: pointer; font-weight: 600; color: var(--ink-2); }
+  details.more table { margin-top: 8px; }
+  .scores { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; margin: 8px 0; }
+  .scores .sc { font-weight: 700; text-align: right; }
+  .media-feed { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+  .media-feed figure { margin: 0; background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--radius-s); overflow: hidden; }
+  .media-feed img, .media-feed video { width: 100%; height: 200px; object-fit: cover; display: block; background: #0e1116; cursor: zoom-in; }
+  .media-feed audio { width: 100%; padding: 8px; }
+  .media-feed figcaption { font-size: 11.5px; color: var(--ink-3); padding: 4px 8px 6px; }
+  .assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 10px; }
+  .assets figure { margin: 0; font-size: 12px; color: var(--ink-2); }
+  .assets img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: var(--radius-s); background: var(--track); cursor: zoom-in; border: 2px solid transparent; }
+  .assets figure.use img { border-color: var(--ok); }
+  .research { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+  .research h3, .sub-h { font: 600 15px/1.2 "Barlow Semi Condensed", sans-serif; margin: 0 0 6px; }
+  .research blockquote { margin: 0 0 8px; padding-left: 10px; border-left: 3px solid var(--rule); font-size: 14px; }
+  .research blockquote a { font-size: 12px; color: var(--ink-3); }
+  .detail { background: var(--sheet); border: 1px solid var(--run); border-radius: var(--radius-m); padding: 12px 16px; margin: -6px 0 18px; font-size: 13.5px; }
+  .detail h3 { margin: 0 0 6px; font: 700 16px "Barlow Semi Condensed", sans-serif; display: flex; justify-content: space-between; gap: 12px; }
+  .detail button { background: none; border: 0; cursor: pointer; color: var(--ink-3); }
+  .seg { cursor: pointer; }
+  dialog video { max-width: 96vw; max-height: 92vh; display: block; }
+
+  dialog { border: 0; padding: 0; background: transparent; max-width: 96vw; }
+  dialog::backdrop { background: rgba(10, 14, 20, .82); }
+  dialog img { max-width: 96vw; max-height: 92vh; display: block; border-radius: var(--radius-m); }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; }
+    aside { position: static; max-height: none; border-right: 0; border-bottom: 1px solid var(--rule); }
+    main { padding: 16px; }
+    .two { grid-template-columns: 1fr; }
+    .tl-grid { grid-template-columns: 64px 1fr; }
+    .tl-overlay { left: 64px; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <h2>Runs</h2>
+    <label class="follow"><input type="checkbox" id="follow" checked> Follow the newest run</label>
+    <ul class="runs" id="runs"></ul>
+  </aside>
+  <main id="main">
+    <div class="blank"><h1>No runs yet</h1><p>Start one in another terminal with <code>npm run make -- briefs/01-ep-133.md --dev</code>. It appears here as soon as it starts writing.</p></div>
+  </main>
+</div>
+<dialog id="zoom"><img alt="Storyboard, full size"></dialog>
+
+<script>
+const CAP_MS = 15 * 60 * 1000;
+const STEP_NAMES = {
+  "S0.intake": "Brief", "S1.research": "Research", "S2.angles": "Angles", "S3.concepts": "Concepts", "S4.select": "Pick",
+  "B1.script": "Script", "B2.storyboard": "Storyboard", "B2.storyboard.restyled": "Restyled board", "P1.restyle": "Restyle",
+  "P1.cross_board": "Lookalike check", "B3.animatic": "Animatic", "B4.production": "Production", "B5.edit": "Edit",
+  "B5.fallback": "Stills fallback", "B5.edit.stills": "Stills cut", "B6.review": "Review", "P2.rank": "Rank",
+  "watchdog": "Watchdog", "branch.rescue": "Rescue", "branch.emergency": "Emergency card",
+};
+const BRANCH_ORDER = ["B1.script", "B2.storyboard", "B3.animatic", "B4.production", "B5.edit", "B6.review"];
+const state = { runs: [], current: null, run: null, follow: true, tab: {}, open: new Set(), step: null };
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const fileUrl = (p) => `/file?path=${encodeURIComponent(p)}`;
+const ms = (t) => (t ? new Date(t).getTime() : NaN);
+function clock(msec) {
+  if (!isFinite(msec) || msec < 0) msec = 0;
+  const s = Math.round(msec / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+function niceTool(tool) {
+  if (tool === "llm.json") return "Claude";
+  if (tool.startsWith("fal:openrouter/router/video")) return "Gemini watching a clip";
+  const m = tool.match(/^fal:(.+)$/);
+  if (!m) return tool;
+  const id = m[1];
+  if (/seedream|nano-banana|text-to-image/.test(id)) return `Still image (${id.split("/")[1] ?? id})`;
+  if (/image-to-video|reference-to-video/.test(id)) return `Clip (${id.split("/")[0]})`;
+  if (/music|lyria/.test(id)) return "Music";
+  if (/tts/.test(id)) return "Voiceover";
+  if (/speech-to-text/.test(id)) return "Transcript check";
+  return id;
+}
+const stepName = (n) => STEP_NAMES[n] ?? n;
+function stepClass(s) {
+  if (s.status === "running") return "running";
+  if ((s.decision || "").match(/fallback|emergency|rescue|watchdog|type-only|stills/)) return "fallback";
+  return "done";
+}
+const hasError = (s) => s.calls.some((c) => c.error);
+
+async function getJSON(url) {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(`${r.status}`);
+  return r.json();
+}
+
+function renderRuns() {
+  const ul = $("#runs");
+  ul.innerHTML = state.runs.map((r) => `
+    <li><button data-path="${esc(r.path)}" aria-current="${r.path === state.current}">
+      <span class="rname"><span>${esc(r.name)}</span><span class="dot ${r.status}" title="${r.status}"></span></span>
+      <span class="rmeta">${esc(r.startedAt ? new Date(r.startedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : r.runId)} · ${r.videos}/${r.count ?? "?"} videos${r.dev ? " · dev models" : ""}</span>
+    </button></li>`).join("") || `<li class="muted" style="padding:8px">Nothing in outputs/ yet.</li>`;
+}
+
+function timelineHTML(run) {
+  const t0 = ms(run.startedAt);
+  const now = run.finishedAt ? ms(run.finishedAt) : ms(run.now);
+  const ends = run.steps.map((s) => (s.status === "running" ? ms(run.now) : ms(s.startedAt) + s.durationMs)).filter(isFinite);
+  const span = Math.max(CAP_MS * 1.04, (Math.max(now, ...ends) - t0) * 1.04);
+  const pct = (t) => `${Math.max(0, Math.min(100, ((t - t0) / span) * 100))}%`;
+  const width = (s) => {
+    const start = ms(s.startedAt);
+    const end = s.status === "running" ? ms(run.now) : start + s.durationMs;
+    return `${Math.max(0.3, ((end - start) / span) * 100)}%`;
+  };
+  const lanes = [{ key: "shared", label: "Shared", steps: run.steps.filter((s) => s.stage !== "branch") }];
+  const branchNums = [...new Set([...run.steps.filter((s) => s.stage === "branch").map((s) => s.branch), ...run.branches.map((b) => b.n)])].filter(Boolean).sort((a, b) => a - b);
+  for (const n of branchNums) {
+    const b = run.branches.find((x) => x.n === n);
+    lanes.push({ key: `b${n}`, label: `Video ${n}${b ? ` · ${b.style.replace("_", " ")}` : ""}`, steps: run.steps.filter((s) => s.stage === "branch" && s.branch === n) });
+  }
+  const ticks = [];
+  for (let m = 0; m * 60000 <= span; m += span > 25 * 60000 ? 5 : 2) ticks.push(`<span style="left:${pct(t0 + m * 60000)}">${m}m</span>`);
+  const seg = (s) => {
+    const tip = `${stepName(s.name)} · ${s.status === "running" ? "running" : clock(s.durationMs)}${s.decision ? ` · ${s.decision}` : ""}${hasError(s) ? ` · ${s.calls.filter((c) => c.error).length} failed call(s)` : ""}`;
+    return `<div class="seg ${stepClass(s)}${hasError(s) ? " haserr" : ""}" data-step="${run.steps.indexOf(s)}" style="left:${pct(ms(s.startedAt))};width:${width(s)}" title="${esc(tip)}">${esc(stepName(s.name))}</div>`;
+  };
+  return `
+    <div class="timeline" aria-label="Run timeline">
+      <div class="tl-grid">
+        ${lanes.map((l) => `<div class="tl-label">${esc(l.label)}</div><div class="tl-track">${l.steps.filter((s) => isFinite(ms(s.startedAt))).map(seg).join("")}</div>`).join("")}
+        <div class="tl-axis">${ticks.join("")}</div>
+        <div class="tl-overlay">
+          <div class="cap" style="left:${pct(t0 + CAP_MS)}"></div>
+          ${run.status === "running" ? `<div class="playhead" style="left:${pct(now)}" data-t="${clock(now - t0)}"></div>` : ""}
+        </div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--run)"></i>Running</span>
+        <span><i style="background:var(--done)"></i>Done</span>
+        <span><i style="background:var(--fallback)"></i>Fell back</span>
+        <span><i style="background:var(--track);box-shadow:inset 0 0 0 2px var(--error)"></i>Had failed calls</span>
+      </div>
+    </div>`;
+}
+
+function waitingHTML(run) {
+  if (run.status !== "running") return "";
+  if (!run.inFlight.length) return `<div class="waiting"><span class="who">Nothing waiting on fal right now.</span></div>`;
+  const now = ms(run.now);
+  return `<div class="waiting"><span class="who">Waiting on fal:</span>${run.inFlight
+    .map((c) => {
+      const age = now - ms(c.startedAt);
+      return `<span class="call${age > 90000 ? " slow" : ""}"><b>${esc(niceTool(c.tool))}</b><span class="muted">${esc(c.branch ? `video ${c.branch}` : stepName(c.step))}</span><span class="t">${clock(age)}</span></span>`;
+    })
+    .join("")}</div>`;
+}
+
+function videoCard(run, b) {
+  const steps = run.steps.filter((s) => s.stage === "branch" && s.branch === b.n);
+  const latest = (name) => [...steps].reverse().find((s) => s.name === name || s.name.startsWith(`${name}.`));
+  const ranked = run.summary?.videos.find((v) => v.branch === b.n);
+  const tabs = [b.files.final && ["final", "Final"], b.files.cutA && ["cutA", "Cut A"], b.files.cutB && ["cutB", "Cut B"], b.files.animatic && ["animatic", "Animatic"], b.files.rescue && ["rescue", "Rescue"]].filter(Boolean);
+  const shots = b.script?.shots ?? [];
+  const framesStrip = shots.length && (Object.keys(b.frames || {}).length || b.production)
+    ? `<div class="frames" aria-label="Frames and clips per shot">${shots.map((sh) => {
+        const clip = b.production?.clips?.[sh.id];
+        const still = b.frames?.[sh.id];
+        const media = clip
+          ? `<video src="${fileUrl(clip)}#t=0.2" muted preload="metadata" data-zoom="${fileUrl(clip)}"></video>`
+          : still ? `<img src="${fileUrl(still)}" alt="${esc(sh.see)}" loading="lazy" data-zoom="${fileUrl(still)}">` : `<img alt="">`;
+        const kind = clip ? "clip" : b.production && sh.method === "ai_video" ? `<span class="fallback-mark">still</span>` : sh.method === "code_scene" ? "type" : sh.method === "real_asset" ? "photo" : "frame";
+        return `<div class="frame" title="${esc(sh.see)}">${media}<span>${esc(sh.id)} · ${Number(sh.durationSec).toFixed(1)}s · ${kind}</span></div>`;
+      }).join("")}</div>`
+    : "";
+  const audio = b.production && (b.production.music || b.production.vo)
+    ? `<div class="audio">${b.production.music ? `<label>Music<audio controls preload="none" src="${fileUrl(b.production.music)}"></audio></label>` : ""}${b.production.vo ? `<label>Voiceover<audio controls preload="none" src="${fileUrl(b.production.vo)}"></audio></label>` : ""}</div>`
+    : "";
+  const scriptTable = shots.length
+    ? `<details class="more" data-key="script-${b.n}"${state.open.has(`script-${b.n}`) ? " open" : ""}><summary>Script · ${shots.length} shots · ${Number(b.script.durationSec ?? 0).toFixed(1)}s</summary>
+        ${b.script.vo ? `<p style="margin:8px 0"><b>Voiceover:</b> ${esc(b.script.vo)}</p>` : ""}
+        <table><thead><tr><th>Shot</th><th>What we see</th><th>On screen</th></tr></thead><tbody>${shots.map((sh) => `<tr><td>${esc(sh.id)}<br><span class="muted">${Number(sh.durationSec).toFixed(1)}s · ${esc(sh.method.replace("_", " "))}</span></td><td>${esc(sh.see)}</td><td>${esc(sh.overlay ?? "")}</td></tr>`).join("")}</tbody></table></details>`
+    : "";
+  const reviewBlock = b.review
+    ? `<details class="more" data-key="review-${b.n}"${state.open.has(`review-${b.n}`) ? " open" : ""}><summary>Final review · picked ${esc(b.review.picked ?? "")}</summary>
+        <div class="scores">${Object.entries(b.review.scores).map(([k, v]) => `<span title="${esc(v.reason)}">${esc(k.replace("_", " "))}</span><span class="sc">${Number(v.score).toFixed(1)}</span>`).join("")}</div>
+        ${b.review.edits.length ? `<p style="margin:4px 0"><b>Edits applied:</b> ${esc(b.review.edits.map((e) => e.op).join(", "))}</p>` : ""}
+        ${b.review.fixes.length ? `<p class="muted" style="margin:4px 0">${esc(b.review.fixes.slice(0, 3).join(" · "))}</p>` : ""}</details>`
+    : "";
+  const tab = state.tab[b.n] && b.files[state.tab[b.n]] ? state.tab[b.n] : tabs[0]?.[0];
+  const rows = BRANCH_ORDER.map((name) => {
+    const s = latest(name);
+    const cls = !s ? "" : s.status === "running" ? "running" : hasError(s) && !s.decision ? "error" : stepClass(s);
+    const detail = !s ? "Not started" : s.status === "running" ? `Running for ${clock(ms(run.now) - ms(s.startedAt))}` : `${clock(s.durationMs)}${s.decision ? ` · ${s.decision}` : ""}`;
+    return `<li><span class="st ${cls}"></span><span class="nm">${esc(stepName(name))}</span><span class="dc">${esc(detail)}</span></li>`;
+  }).join("");
+  return `
+    <article class="video">
+      <div class="top">
+        <h3>Video ${b.n}${ranked?.top_pick ? ` <span class="star" title="Top pick">★ top pick</span>` : ""}
+          ${b.format ? `<span class="tag">${esc(b.format.replace("_", " "))}</span>` : ""}<span class="tag">${esc(b.style.replace("_", " "))}</span>
+          ${ranked ? `<span class="tag">rank ${ranked.rank} · ${Number(ranked.score).toFixed(2)}</span>` : ""}</h3>
+        ${b.idea ? `<p class="idea">${esc(b.idea)}</p>` : ""}
+        ${b.hook ? `<p class="hook"><b>Hook:</b> ${esc(b.hook)}</p>` : ""}
+      </div>
+      ${tabs.length > 1 ? `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${b.n}:${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div>` : ""}
+      <div class="media">${tab ? `<video controls preload="metadata" src="${fileUrl(b.files[tab])}#t=0.1"></video>` : `<div class="empty">The video appears here once the ${b.files.storyboard ? "animatic" : "storyboard"} is rendered.</div>`}</div>
+      ${framesStrip || (b.files.storyboard ? `<img class="board" src="${fileUrl(b.files.storyboard)}?v=${esc(b.storyboard?.decision ?? "")}" alt="Storyboard for video ${b.n}" loading="lazy">` : "")}
+      ${audio}
+      <ul class="stages">${rows}</ul>
+      ${scriptTable}${reviewBlock}
+      ${b.result?.fallbacks?.length ? `<p class="hook" style="padding:0 16px 14px;color:var(--fallback)">Fallbacks: ${esc(b.result.fallbacks.join(", "))}</p>` : ""}
+    </article>`;
+}
+
+function conceptsHTML(run) {
+  if (!run.concepts.length) return `<p class="muted">Concepts appear after the pool is judged.</p>`;
+  return `<table><thead><tr><th>Idea</th><th>Format / style</th><th>Panel score</th></tr></thead><tbody>${run.concepts
+    .map((c) => `<tr class="${c.selected ? "picked" : ""}"><td>${esc(c.idea)}${c.hardFails.length ? `<div class="hf">Flagged: ${esc(c.hardFails.join(", "))}</div>` : ""}</td>
+      <td>${esc(c.tags.format)}<br><span class="muted">${esc((c.tags.style || "").replace("_", " "))}</span></td>
+      <td><span class="q"><i style="width:${Math.max(4, ((c.quality ?? 0) / 5) * 60)}px"></i>${c.quality != null ? c.quality.toFixed(2) : "–"}</span></td></tr>`)
+    .join("")}</tbody></table><p class="muted" style="margin:10px 0 0;font-size:13px">A blue edge marks the concepts picked for production.</p>`;
+}
+
+function logHTML(run) {
+  const t0 = ms(run.startedAt);
+  const items = [
+    ...run.steps.filter((s) => s.status !== "running").map((s) => ({ at: ms(s.startedAt) + s.durationMs, html: `<b>${esc(stepName(s.name))}</b>${s.branch ? ` <span class="muted">video ${s.branch}</span>` : ""} ${s.decision ? `<span class="${stepClass(s) === "fallback" ? "fb" : ""}">· ${esc(s.decision)}</span>` : ""}` })),
+    ...run.errors.map((e) => ({ at: ms(e.at), html: `<span class="err">${esc(niceTool(e.tool))} failed${e.branch ? ` (video ${e.branch})` : ""}: ${esc(e.error)}</span>` })),
+  ].filter((x) => isFinite(x.at)).sort((a, b) => b.at - a.at).slice(0, 80);
+  return items.length ? `<ul class="log">${items.map((i) => `<li><time>${clock(i.at - t0)}</time><span>${i.html}</span></li>`).join("")}</ul>` : `<p class="muted">Nothing has finished yet.</p>`;
+}
+
+function researchHTML(run) {
+  const d = run.dossier;
+  if (!d) return `<p class="muted">Research is still running.</p>`;
+  const list = (xs, n = 6) => (xs.length ? `<ul class="facts-list">${xs.slice(0, n).map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="muted">None found.</p>`);
+  const voices = d.voices.length
+    ? d.voices.slice(0, 5).map((v) => `<blockquote>“${esc(v.quote)}”<br><a href="${esc(v.source)}" target="_blank" rel="noopener">${esc(v.source.replace(/^https?:\/\//, "").slice(0, 48))}</a></blockquote>`).join("")
+    : `<p class="muted">None found.</p>`;
+  const assets = d.assets.filter((a) => a.file);
+  return `<div class="research">
+      <div><h3>What it is</h3><p style="margin:0 0 10px">${esc(d.what)}</p>
+        <h3>What makes it distinctive</h3>${list(d.distinctive)}
+        ${d.numbers.length ? `<h3 style="margin-top:10px">Numbers</h3><p style="margin:0">${esc(d.numbers.slice(0, 8).join(" · "))}</p>` : ""}</div>
+      <div><h3>Who it is for</h3><p style="margin:0 0 10px">${esc(d.audience ?? "")}</p>
+        <h3>When it shows up in their day</h3>${list(d.moments)}
+        <h3 style="margin-top:10px">What every ad in this category does</h3>${list(d.cliches)}</div>
+      <div><h3>What real users say</h3>${voices}</div>
+      <div><h3>How the brand looks and sounds</h3>
+        <div class="swatches">${d.palette.map((c) => `<i style="background:${esc(c)}" title="${esc(c)}"></i>`).join("")}</div>
+        <p style="margin:0 0 4px">${esc(d.fonts.join(", "))}${d.tagline ? ` · “${esc(d.tagline)}”` : ""}</p>
+        <p class="muted" style="margin:0 0 8px">${esc(d.tone.join(", "))}</p>
+        ${d.copySamples.slice(0, 3).map((c) => `<p style="margin:0 0 4px;font-size:13.5px">“${esc(c)}”</p>`).join("")}</div>
+    </div>
+    ${assets.length ? `<h3 class="sub-h" style="margin-top:16px">Images from the site <span class="muted" style="font-weight:500">(green border: usable as a product reference)</span></h3>
+      <div class="assets">${assets.map((a) => `<figure class="${a.usable ? "use" : ""}"><img src="${fileUrl(a.file)}" alt="${esc(a.description)}" loading="lazy" data-zoom="${fileUrl(a.file)}"><figcaption>${esc(a.kind)} · ${esc(a.description.slice(0, 60))}</figcaption></figure>`).join("")}</div>` : ""}
+    ${d.gaps.length ? `<p class="muted" style="font-size:13px;margin:10px 0 0">Not found: ${esc(d.gaps.join(", "))}</p>` : ""}
+    ${run.angles.length ? `<h3 class="sub-h" style="margin-top:16px">Angles kept</h3>${list(run.angles.map((a) => a.truth), 6)}` : ""}`;
+}
+
+function mediaHTML(run) {
+  if (!run.media.length) return `<p class="muted">Generated images, clips and audio appear here as fal returns them.</p>`;
+  const t0 = ms(run.startedAt);
+  return `<div class="media-feed">${run.media.map((m) => {
+    const u = fileUrl(m.file);
+    const el = m.kind === "image" ? `<img src="${u}" loading="lazy" alt="" data-zoom="${u}">`
+      : m.kind === "video" ? `<video src="${u}#t=0.2" muted preload="metadata" data-zoom="${u}"></video>`
+      : `<audio controls preload="none" src="${u}"></audio>`;
+    return `<figure>${el}<figcaption>${m.kind} · at ${clock(m.at - t0)}</figcaption></figure>`;
+  }).join("")}</div>`;
+}
+
+function stepDetailHTML(run) {
+  if (state.step == null) return "";
+  const s = run.steps[state.step];
+  if (!s) return "";
+  const rows = s.calls.map((c) => `<tr><td>${esc(niceTool(c.tool))}${c.error ? `<div class="hf">${esc(c.error)}</div>` : ""}</td><td>${esc(c.status)}</td><td>${c.status === "running" ? clock(ms(run.now) - ms(c.startedAt)) : clock(c.durationMs)}</td></tr>`).join("");
+  return `<div class="detail"><h3><span>${esc(stepName(s.name))}${s.branch ? ` · video ${s.branch}` : ""} · ${s.status === "running" ? "running" : clock(s.durationMs)}</span><button data-close-step>Close</button></h3>
+    ${s.decision ? `<p style="margin:0 0 6px"><b>Decision:</b> ${esc(s.decision)}</p>` : ""}
+    <table><thead><tr><th>Call</th><th>Status</th><th>Time</th></tr></thead><tbody>${rows || `<tr><td colspan="3" class="muted">No model calls in this step.</td></tr>`}</tbody></table></div>`;
+}
+
+function renderRun() {
+  const run = state.run;
+  const main = $("#main");
+  if (!run) return;
+  const t0 = ms(run.startedAt);
+  const elapsed = (run.finishedAt ? ms(run.finishedAt) : ms(run.now)) - t0;
+  const want = run.meta?.count ?? run.branches.length;
+  const delivered = run.summary?.videos.length ?? 0;
+  const scrollY = window.scrollY;
+  // Don't rebuild the page under a playing video or an open zoom view.
+  const playing = [...main.querySelectorAll("video")].some((v) => !v.paused) || $("#zoom").open;
+  if (playing) {
+    // Don't re-render under a playing video; refresh the timeline and the waiting strip only.
+    $(".timeline", main).outerHTML = timelineHTML(run);
+    const w = $(".waiting", main);
+    if (w) w.outerHTML = waitingHTML(run) || `<div class="waiting"></div>`;
+    return;
+  }
+  main.innerHTML = `
+    <header class="run">
+      <div>
+        <h1>${esc(run.brief?.name ?? run.path)}</h1>
+        <div class="sub"><span class="pill ${run.status}">${run.status === "running" ? "Running" : run.status === "done" ? "Done" : "Stopped (no updates for 3 min)"}</span>
+          &nbsp;Seed ${esc(run.meta?.seed ?? "–")}${run.meta?.dev ? " · dev models" : ""}</div>
+      </div>
+      <div class="facts">
+        <div class="fact${elapsed > CAP_MS ? " over" : ""}"><b>${clock(elapsed)}</b><span>elapsed of 15:00</span></div>
+        <div class="fact"><b>${delivered}/${want}</b><span>videos delivered</span></div>
+        <div class="fact"><b>${run.inFlight.length}</b><span>calls waiting on fal</span></div>
+        <div class="fact"><b>${run.errors.length}</b><span>failed calls (retried or fell back)</span></div>
+        <div class="fact"><b>$${run.costUsd.toFixed(2)}</b><span>language-model spend</span></div>
+      </div>
+    </header>
+    ${timelineHTML(run)}
+    ${waitingHTML(run) || ""}
+    ${stepDetailHTML(run)}
+    <section><h2>Videos</h2>${run.branches.length ? `<div class="videos">${run.branches.map((b) => videoCard(run, b)).join("")}</div>` : `<p class="muted">Videos start after concepts are picked.</p>`}</section>
+    <section class="two">
+      <div><h2 style="font:700 19px 'Barlow Semi Condensed';margin:0 0 12px">Concept pool</h2><div class="panel">${conceptsHTML(run)}</div></div>
+      <div><h2 style="font:700 19px 'Barlow Semi Condensed';margin:0 0 12px">Activity</h2><div class="panel">${logHTML(run)}</div></div>
+    </section>
+    <section><h2>Research</h2><div class="panel">${researchHTML(run)}</div></section>
+    <section><h2>Everything generated so far</h2>${mediaHTML(run)}</section>`;
+  window.scrollTo(0, scrollY);
+}
+
+async function refreshRuns() {
+  try {
+    state.runs = await getJSON("/api/runs");
+    if (state.follow && state.runs[0] && state.runs[0].path !== state.current) state.current = state.runs[0].path;
+    if (!state.current && state.runs[0]) state.current = state.runs[0].path;
+    renderRuns();
+  } catch { /* server restarting */ }
+}
+async function refreshRun() {
+  if (!state.current) return;
+  try {
+    state.run = await getJSON(`/api/run?path=${encodeURIComponent(state.current)}`);
+    renderRun();
+  } catch { /* run folder being written */ }
+}
+
+document.addEventListener("click", (e) => {
+  const run = e.target.closest("[data-path]");
+  if (run) {
+    state.current = run.dataset.path;
+    state.follow = false;
+    $("#follow").checked = false;
+    renderRuns();
+    refreshRun();
+  }
+  const tab = e.target.closest("[data-tab]");
+  if (tab) {
+    const [n, k] = tab.dataset.tab.split(":");
+    state.tab[n] = k;
+    renderRun();
+  }
+  const seg = e.target.closest("[data-step]");
+  if (seg) {
+    state.step = Number(seg.dataset.step);
+    renderRun();
+  }
+  if (e.target.closest("[data-close-step]")) {
+    state.step = null;
+    renderRun();
+  }
+  const zoomable = e.target.closest(".board, [data-zoom]");
+  if (zoomable) {
+    const d = $("#zoom");
+    const src = zoomable.dataset.zoom || zoomable.src;
+    d.innerHTML = zoomable.tagName === "VIDEO" ? `<video src="${src}" controls autoplay></video>` : `<img src="${src}" alt="">`;
+    d.showModal();
+  }
+  if (e.target.id === "zoom") {
+    e.target.close();
+    e.target.innerHTML = "";
+  }
+});
+document.addEventListener("toggle", (e) => {
+  const k = e.target.dataset?.key;
+  if (!k) return;
+  if (e.target.open) state.open.add(k);
+  else state.open.delete(k);
+}, true);
+$("#follow").addEventListener("change", (e) => {
+  state.follow = e.target.checked;
+  refreshRuns().then(refreshRun);
+});
+
+refreshRuns().then(refreshRun);
+setInterval(refreshRuns, 5000);
+setInterval(() => {
+  if (!state.run || state.run.status === "running" || !state.run.summary) refreshRun();
+}, 2000);
+</script>
+</body>
+</html>

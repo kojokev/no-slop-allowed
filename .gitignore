@@ -21,3 +21,4 @@ outputs/**/branches/*/review/
 outputs/**/branches/*/*.raw.mp4
 outputs/**/branches/*/cut*.mp4
 outputs/**/branches/*/final.mp4
+.playwright-mcp/

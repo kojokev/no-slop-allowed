@@ -33,7 +33,16 @@ export function captionsFrom(words: SttWord[], offsetSec: number, perCue = 4): C
   return cues;
 }
 
-export type Production = { clips: Record<string, MediaOut | null>; musicUrl?: string; voUrl?: string; voDurationSec?: number; captions?: CaptionCue[]; notes: string[] };
+export type Production = {
+  clips: Record<string, MediaOut | null>;
+  musicUrl?: string;
+  musicPath?: string;
+  voUrl?: string;
+  voPath?: string;
+  voDurationSec?: number;
+  captions?: CaptionCue[];
+  notes: string[];
+};
 
 const merge = (a: JudgeResult, b: JudgeResult | null): JudgeResult =>
   b ? { scores: { ...a.scores, ...b.scores }, hardFails: [...new Set([...a.hardFails, ...b.hardFails])], fixes: [...a.fixes, ...b.fixes] } : a;
@@ -92,7 +101,7 @@ export async function produce(
 
   const musicJob = p.media
     .music({ prompt: musicPrompt(s), lengthSec: s.durationSec + 1 }, ctx)
-    .then((m) => m.url)
+    .then((m) => m)
     .catch((e) => {
       notes.push(`music:failed ${e instanceof Error ? e.message : e}`);
       return undefined;
@@ -116,12 +125,15 @@ export async function produce(
     return best;
   })();
 
-  const [clipPairs, musicUrl, vo] = await Promise.all([Promise.all(clipJobs), musicJob, voJob]);
+  const [clipPairs, music, vo] = await Promise.all([Promise.all(clipJobs), musicJob, voJob]);
+  const musicUrl = music?.url;
   const voDurationSec = vo?.words.length ? vo.words[vo.words.length - 1].end : undefined;
   const result: Production = {
     clips: Object.fromEntries(clipPairs),
     musicUrl,
+    musicPath: music?.path,
     voUrl: vo?.url,
+    voPath: vo?.path,
     voDurationSec,
     captions: vo && deps.captions !== false ? captionsFrom(vo.words, 0.3) : undefined,
     notes,

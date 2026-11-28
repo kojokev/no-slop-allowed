@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 type Stage = "shared" | "branch" | "portfolio";
 
-type ToolCall = { tool: string; arguments: unknown; result: unknown; duration_ms: number };
+type ToolCall = { tool: string; arguments: unknown; result: unknown; duration_ms: number; status: "running" | "done" | "error"; started_at: string };
 
 type StepRecord = {
   id: string;
@@ -20,6 +20,8 @@ type StepRecord = {
   decision?: string;
   cost_usd?: number;
   started_at: string;
+  ended_at?: string;
+  status: "running" | "done";
   duration_ms: number;
 };
 
@@ -57,14 +59,17 @@ export class StepHandle {
 
   async call<T>(tool: string, args: unknown, fn: () => Promise<T>): Promise<T> {
     const t = Date.now();
-    const entry: ToolCall = { tool, arguments: compact(sanitize(args)), result: null, duration_ms: 0 };
+    const entry: ToolCall = { tool, arguments: compact(sanitize(args)), result: null, duration_ms: 0, status: "running", started_at: new Date().toISOString() };
     this.record.tool_calls.push(entry);
+    this.onChange(); // in-flight calls are visible (the UI shows what is waiting on fal)
     try {
       const result = await fn();
       entry.result = compact(sanitize(result));
+      entry.status = "done";
       return result;
     } catch (err) {
       entry.result = { error: err instanceof Error ? err.message : String(err) };
+      entry.status = "error";
       throw err;
     } finally {
       entry.duration_ms = Date.now() - t;
@@ -85,6 +90,8 @@ export class StepHandle {
 
   end(): void {
     this.record.duration_ms = Date.now() - this.t0;
+    this.record.status = "done";
+    this.record.ended_at = new Date().toISOString();
     this.onChange();
   }
 }
@@ -116,9 +123,11 @@ export class Tracer {
       tool_calls: [],
       outputs: {},
       started_at: new Date().toISOString(),
+      status: "running",
       duration_ms: 0,
     };
     this.steps.push(record);
+    this.schedule();
     return new StepHandle(record, () => this.schedule());
   }
 
