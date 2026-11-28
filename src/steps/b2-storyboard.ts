@@ -28,6 +28,9 @@ export type StoryboardResult = z.infer<typeof StoryboardResult>;
 
 const FrameJudged = z.object({ candidates: z.array(judgmentFor("frame").extend({ index: z.number().int() })) });
 const BoardJudged = judgmentFor("board").extend({ failingShots: z.array(z.string()) });
+const FramesJudged = z.object({
+  shots: z.array(z.object({ shotId: z.string(), candidates: z.array(judgmentFor("frame").extend({ index: z.number().int() })) })),
+});
 
 type Deps = { config: Config; cards: Cards; render: Renderer; branchDir: string; styleId: StyleId };
 
@@ -69,6 +72,43 @@ export async function storyboard(script: Script, d: Dossier, p: Providers, ctx: 
     return settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
   };
 
+  /** One call scores every shot's candidates (calls are the bottleneck under the account concurrency limit). */
+  const judgeAll = async (byShot: Map<string, Frame[]>) => {
+    const order = script.shots.filter((s) => (byShot.get(s.id)?.length ?? 0) > 1);
+    if (order.length === 0) return;
+    const images: { path: string }[] = [];
+    const lines: string[] = [];
+    for (const s of order) {
+      const cands = byShot.get(s.id)!;
+      lines.push(`${s.id} (images ${images.length + 1}–${images.length + cands.length}, candidate index 0–${cands.length - 1}): ${s.see} | camera: ${s.camera}${s.showsProduct ? " | shows the product" : ""}`);
+      images.push(...cands.map((c) => ({ path: c.path })));
+    }
+    const withRef = order.some((s) => s.showsProduct) && !!refPath;
+    if (withRef && refPath) images.push({ path: refPath });
+    const res = await p.llm
+      .json(
+        {
+          system: "You are an exacting art director choosing storyboard frames.",
+          user: `Style rules: ${JSON.stringify(script.styleRules)}\n\nImages, in order:\n${lines.join("\n")}${withRef ? `\nImage ${images.length}: the real product reference photo.` : ""}\n\n${rubricText("frame")}\n\nFor every shot, return one judgment per candidate (index from 0).`,
+          schema: FramesJudged,
+          schemaName: "frames_judge",
+          role: "judge",
+          images,
+        },
+        ctx,
+      )
+      .catch(() => null);
+    for (const s of order) {
+      const cands = byShot.get(s.id)!;
+      const judged = res?.shots.find((x) => x.shotId === s.id)?.candidates ?? [];
+      let best: { i: number; r?: JudgeResult } = { i: 0 };
+      for (const c of judged) if (cands[c.index] && (!best.r || rankScore(c) > rankScore(best.r))) best = { i: c.index, r: c };
+      frames[s.id] = cands[best.i];
+      if (best.r) results[s.id] = best.r;
+    }
+  };
+
+  const drafts = new Map<string, Frame[]>();
   await Promise.all(
     script.shots.map(async (shot) => {
       if (shot.method === "real_asset") {
@@ -83,15 +123,11 @@ export async function storyboard(script: Script, d: Dossier, p: Providers, ctx: 
       }
       const cands = await generate(shot, fallback ? 1 : config.loops.stillCandidates, "draft");
       if (cands.length === 0) return;
-      if (fallback || cands.length === 1) {
-        frames[shot.id] = cands[0];
-        return;
-      }
-      const best = await judgeFrames(shot, cands).catch(() => ({ i: 0, r: undefined }));
-      frames[shot.id] = cands[best.i];
-      if (best.r) results[shot.id] = best.r;
+      frames[shot.id] = cands[0];
+      if (!fallback && cands.length > 1) drafts.set(shot.id, cands);
     }),
   );
+  if (drafts.size) await judgeAll(drafts);
 
   const sheet = () => contactSheet(script.shots.map((s) => frames[s.id]?.path).filter((x): x is string => !!x), join(branchDir, "storyboard.png"), { cols: 4, tileWidth: 320 });
   let boardPath = await sheet();

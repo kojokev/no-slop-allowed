@@ -47,6 +47,9 @@ function handlers() {
     script_judge: () => judge(["hook", "one_message", "shot_economy", "concept_match", "brand_presence", "copy"]),
     script_revise: () => { throw new Error("should not revise"); },
     frame_judge: (r: { images?: unknown[] }) => ({ candidates: (r.images ?? []).map((_, i) => ({ index: i, ...judge(["shot_match", "product_fidelity", "artifact_free", "on_style"]) })) }),
+    frames_judge: (r: { user: string }) => ({
+      shots: [...r.user.matchAll(/^(s\d+) \(images/gm)].map((m) => ({ shotId: m[1], candidates: [0, 1].map((index) => ({ index, ...judge(["shot_match", "product_fidelity", "artifact_free", "on_style"]) })) })),
+    }),
     board_judge: () => ({ ...judge(["consistency", "variety", "story"]), failingShots: [] }),
     cross_board: () => ({ mostAlike: [1, 2], similarity: 2, reason: "different" }),
     rank_pick: () => ({ topPick: 2, reason: "stronger hook" }),
