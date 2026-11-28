@@ -22,6 +22,7 @@ import { intake } from "../steps/s0-intake";
 import { research } from "../steps/s1-research";
 import { angles as writeAngles } from "../steps/s2-angles";
 import { conceptPool, planSlots } from "../steps/s3-concepts";
+import { assignPersonas } from "../cards/personas";
 import { selectStep } from "../steps/s4-select";
 import { type BranchDeps, rescueBranch, runBranch } from "./branch";
 import { type Renderer, remotionRenderer } from "./render";
@@ -89,9 +90,12 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
   const pool = await cached("concepts.json", z.array(ScoredConcept), "S3.concepts", "concepts", (c) =>
     conceptPool(planSlots(count, brief, cards, history, styleCounts, dossier, rng, config.loops.poolMin), angleList, dossier, brief, p, c, { cards, provocations, history, rng, config }),
   );
-  const selected = await cached("selected.json", z.array(Concept), "S4.select", "concepts", async (c) =>
-    (await selectStep(pool, count, c, { p, brief, dossier, angles: angleList, history, cards, provocations, rng, config })).selected,
-  );
+  const selected = await cached("selected.json", z.array(Concept), "S4.select", "concepts", async (c) => {
+    const picks = (await selectStep(pool, count, c, { p, brief, dossier, angles: angleList, history, cards, provocations, rng, config })).selected;
+    // One director persona per branch, distinct within the run (spec §2.2).
+    const personas = assignPersonas(picks.length, rng);
+    return picks.map((concept, i) => ({ ...concept, persona: personas[i].id }));
+  });
 
   const barrier = new Barrier<{ boardPath: string }>(selected.length, Math.round(config.budgets.storyboard * 0.5));
   let check: Promise<{ restyle: number | null; reason: string }> | null = null;

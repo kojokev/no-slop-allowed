@@ -79,3 +79,31 @@ export async function loudnorm(inPath: string, outPath: string, target: { I: num
   ]);
   return outPath;
 }
+
+const SIZES: Record<string, { width: number; height: number }> = {
+  "9:16": { width: 1080, height: 1920 },
+  "1:1": { width: 1080, height: 1080 },
+  "4:5": { width: 1080, height: 1350 },
+  "16:9": { width: 1920, height: 1080 },
+};
+
+/**
+ * The video of last resort, made without Remotion: a slideshow of whatever frames exist (or a plain
+ * brand-colour card). Used only when the renderer itself is failing, so a brief never ends empty.
+ */
+export async function fallbackVideo(frames: string[], aspect: string, durationSec: number, bg: string, out: string): Promise<string> {
+  await mkdir(dirname(out), { recursive: true });
+  const { width: w, height: h } = SIZES[aspect] ?? SIZES["9:16"];
+  const color = /^#[0-9a-f]{6}$/i.test(bg) ? `0x${bg.slice(1)}` : "black";
+  const enc = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", "30", "-movflags", "+faststart", out];
+  if (frames.length === 0) {
+    await ffmpeg(["-f", "lavfi", "-i", `color=c=${color}:s=${w}x${h}:d=${durationSec}:r=30`, ...enc]);
+    return out;
+  }
+  const each = durationSec / frames.length;
+  const inputs = frames.flatMap((f) => ["-loop", "1", "-t", each.toFixed(3), "-i", f]);
+  const scaled = frames.map((_, i) => `[${i}:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=${color},setsar=1,fps=30[v${i}]`).join(";");
+  const graph = `${scaled};${frames.map((_, i) => `[v${i}]`).join("")}concat=n=${frames.length}:v=1:a=0[out]`;
+  await ffmpeg([...inputs, "-filter_complex", graph, "-map", "[out]", ...enc]);
+  return out;
+}

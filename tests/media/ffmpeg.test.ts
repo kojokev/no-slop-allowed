@@ -67,3 +67,24 @@ describe("contactSheet with portrait frames", () => {
     expect(p.height).toBeGreaterThanOrEqual(533);
   });
 });
+
+describe("ffmpeg last-resort video (no Remotion)", () => {
+  test("a slideshow of storyboard frames at the right size and length", async () => {
+    const { fallbackVideo } = await import("../../src/media/ffmpeg");
+    const f1 = join(dir, "f1.png");
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=640x480", "-frames:v", "1", f1]);
+    const out = await fallbackVideo([f1, f1], "9:16", 6, "#112233", join(dir, "fb.mp4"));
+    const p = await probe(out);
+    expect(p.width).toBe(1080);
+    expect(p.height).toBe(1920);
+    expect(p.durationSec).toBeCloseTo(6, 0);
+  });
+
+  test("with no frames at all it is a plain brand-colour card", async () => {
+    const { fallbackVideo } = await import("../../src/media/ffmpeg");
+    const out = await fallbackVideo([], "16:9", 4, "#ff5a1f", join(dir, "fb2.mp4"));
+    const p = await probe(out);
+    expect(p.width).toBe(1920);
+    expect(p.durationSec).toBeCloseTo(4, 0);
+  });
+});

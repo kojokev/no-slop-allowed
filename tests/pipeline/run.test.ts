@@ -46,15 +46,16 @@ function handlers() {
       fixedPositions: "device centre",
       endCard: { line: "Pocket Sampler" },
     }),
-    script_judge: () => judge(["hook", "one_message", "shot_economy", "concept_match", "brand_presence", "copy"]),
+    script_judge: () => judge(["hook", "one_message", "shot_economy", "concept_match", "brand_presence", "copy", "persona_fit", "treatment_fit"]),
     script_revise: () => { throw new Error("should not revise"); },
     frame_judge: (r: { images?: unknown[] }) => ({ candidates: (r.images ?? []).map((_, i) => ({ index: i, ...judge(["shot_match", "product_fidelity", "artifact_free", "on_style"]) })) }),
     frames_judge: (r: { user: string }) => ({
       shots: [...r.user.matchAll(/^(s\d+) \(images/gm)].map((m) => ({ shotId: m[1], candidates: [0, 1].map((index) => ({ index, ...judge(["shot_match", "product_fidelity", "artifact_free", "on_style"]) })) })),
     }),
-    board_judge: () => ({ ...judge(["consistency", "variety", "story"]), failingShots: [] }),
+    board_judge: () => ({ ...judge(["consistency", "variety", "story", "persona_fit"]), failingShots: [] }),
     cross_board: () => ({ mostAlike: [1, 2], similarity: 2, reason: "different" }),
     rank_pick: () => ({ topPick: 2, reason: "stronger hook" }),
+    treatment: () => ({ core_image: "a thumb on a pad", motifs: ["brake lights"], rhythm: "stop-start", never_show: ["neon studio", "rooftop producer", "slow-mo knobs"], opening_image: "thumb", ending_image: "doors", light: "rim", type_treatment: "label" }),
   };
 }
 
@@ -167,5 +168,34 @@ describe("branch resilience", () => {
     expect(Date.now() - t0).toBeLessThan(30_000);
     const trace = JSON.parse(readFileSync(join(dirname(dirname(summary.videos[0].path)), "traces.json"), "utf8"));
     expect(trace.steps.some((s: { decision?: string }) => s.decision?.startsWith("watchdog"))).toBe(true);
+  });
+});
+
+describe("renderer outage", () => {
+  test("when every Remotion render fails, each branch still ships an ffmpeg fallback video", async () => {
+    const broken = { renderTimeline: vi.fn(async () => { throw new Error("Failed to load font"); }), renderFrame: vi.fn(async () => { throw new Error("Failed to load font"); }) };
+    const { o } = opts({ render: broken });
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    expect(summary.videos).toHaveLength(2);
+    for (const v of summary.videos) expect(existsSync(v.path)).toBe(true);
+  });
+});
+
+describe("personas and treatments in a run", () => {
+  test("every branch gets a distinct persona and a treatment; the never-show list reaches the script", async () => {
+    const { o } = opts();
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    const runDir = dirname(dirname(summary.videos[0].path));
+    const selected = JSON.parse(readFileSync(join(runDir, "selected.json"), "utf8")) as { persona?: string }[];
+    expect(selected.every((c) => !!c.persona)).toBe(true);
+    expect(new Set(selected.map((c) => c.persona)).size).toBe(selected.length);
+    const { readdirSync } = await import("node:fs");
+    for (const b of readdirSync(join(runDir, "branches"))) {
+      const t = JSON.parse(readFileSync(join(runDir, "branches", b, "treatment.json"), "utf8"));
+      expect(t.never_show).toContain("neon studio");
+      const s = JSON.parse(readFileSync(join(runDir, "branches", b, "script.json"), "utf8"));
+      expect(s.neverShow).toContain("neon studio");
+      expect(s.persona).toBeTruthy();
+    }
   });
 });

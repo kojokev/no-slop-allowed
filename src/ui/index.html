@@ -365,6 +365,9 @@ function videoCard(run, b) {
           ${ranked ? `<span class="tag">rank ${ranked.rank} · ${Number(ranked.score).toFixed(2)}</span>` : ""}</h3>
         ${b.idea ? `<p class="idea">${esc(b.idea)}</p>` : ""}
         ${b.hook ? `<p class="hook"><b>Hook:</b> ${esc(b.hook)}</p>` : ""}
+        ${b.persona ? `<p class="hook" style="margin-top:6px"><b>Director:</b> ${esc(b.persona)}${b.treatment ? ` · ${esc(b.treatment.rhythm ?? "")}` : ""}</p>` : ""}
+        ${b.treatment?.coreImage ? `<p class="hook"><b>Core image:</b> ${esc(b.treatment.coreImage)}</p>` : ""}
+        ${b.treatment?.neverShow?.length ? `<p class="hook"><b>Never shows:</b> ${esc(b.treatment.neverShow.join(" · "))}</p>` : ""}
       </div>
       ${tabs.length > 1 ? `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${b.n}:${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div>` : ""}
       <div class="media">${tab ? `<video controls preload="metadata" src="${fileUrl(b.files[tab])}#t=0.1"></video>` : `<div class="empty">The video appears here once the ${b.files.storyboard ? "animatic" : "storyboard"} is rendered.</div>`}</div>

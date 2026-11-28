@@ -1,6 +1,7 @@
 /** Reads run folders for the live dashboard. Read-only; never touches anything outside the outputs folder. */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
+import { personaById } from "../cards/personas";
 
 const RECENT_MS = 3 * 60_000;
 
@@ -161,7 +162,8 @@ export function readRun(outputsDir: string, runPath: string) {
     .sort((a, b) => Number.parseInt(a) - Number.parseInt(b))
     .map((d) => {
       const bd = join(branchesDir, d);
-      const concept = json<{ id: string; idea: string; hook?: string; tags: Record<string, string> }>(join(bd, "concept.json"));
+      const concept = json<{ id: string; idea: string; hook?: string; tags: Record<string, string>; persona?: string }>(join(bd, "concept.json"));
+      const treatment = json<{ core_image?: string; rhythm?: string; never_show?: string[] }>(join(bd, "treatment.json"));
       const script = json<{ durationSec?: number; vo?: string; shots?: { id: string; durationSec: number; method: string; see: string; overlay?: string }[] }>(join(bd, "script.json"));
       const sb = json<{ boardScore?: number; switched?: string[]; decision?: string }>(join(bd, "storyboard.json"));
       const result = json<{ score?: number; usedFallbacks?: string[] }>(join(bd, "result.json"));
@@ -177,6 +179,8 @@ export function readRun(outputsDir: string, runPath: string) {
         format: concept?.tags.format,
         idea: concept?.idea,
         hook: concept?.hook,
+        persona: concept?.persona ? (personaById(concept.persona)?.name ?? concept.persona) : undefined,
+        treatment: treatment ? { coreImage: treatment.core_image, rhythm: treatment.rhythm, neverShow: treatment.never_show ?? [] } : undefined,
         script: script ? { durationSec: script.durationSec, vo: script.vo, shots: (script.shots ?? []).map((s) => ({ id: s.id, durationSec: s.durationSec, method: s.method, see: s.see, overlay: s.overlay })) } : undefined,
         storyboard: sb ? { score: sb.boardScore, switched: sb.switched ?? [], decision: sb.decision } : undefined,
         result: result ? { score: result.score, fallbacks: result.usedFallbacks ?? [] } : undefined,

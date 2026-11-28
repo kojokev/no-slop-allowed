@@ -114,6 +114,8 @@ export const Concept = z.object({
   risks: z.array(z.string()),
   tags: ConceptTags,
   provocations: z.array(z.string()),
+  /** Director persona id (spec §2.2), assigned after selection; distinct within a run. */
+  persona: z.string().optional(),
 });
 export type Concept = z.infer<typeof Concept>;
 
@@ -183,6 +185,9 @@ export const Script = z.object({
   cameraRule: z.string().optional(),
   /** Where people and the product sit, and in what pose, so it stays the same across shots. */
   fixedPositions: z.string().optional(),
+  /** From the treatment: things this film never shows (added to image/video negatives and judge hard fails). */
+  neverShow: z.array(z.string()).optional(),
+  persona: z.string().optional(),
 });
 export type Script = z.infer<typeof Script>;
 

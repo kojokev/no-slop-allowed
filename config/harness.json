@@ -42,7 +42,8 @@
     "clipAttempts": ["primary", "primary", "alternate"],
     "ttsRetries": 1,
     "reviewEditPasses": 1,
-    "secondCut": true
+    "secondCut": true,
+    "treatment": true
   },
   "models": {
     "llm": {

@@ -58,3 +58,14 @@ describe("prompts built from shot rows", () => {
     expect(p).toMatch(/no text/i);
   });
 });
+
+describe("never-show list in prompts", () => {
+  test("still and clip prompts put the treatment's never-show items in their avoid lists", async () => {
+    const { stillPrompt } = await import("../../src/prompts/storyboard");
+    const { clipPrompt } = await import("../../src/prompts/production");
+    const { loadStyleCards } = await import("../../src/cards/load");
+    const s = { ...script, neverShow: ["rooftop producer", "neon studio"] };
+    expect(stillPrompt(shot("s1"), s, loadStyleCards().cinematic, dossier())).toContain("rooftop producer");
+    expect(clipPrompt(shot("s1"), s, [], "cinematic")).toContain("neon studio");
+  });
+});

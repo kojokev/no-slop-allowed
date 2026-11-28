@@ -1,5 +1,7 @@
 import { type FormatCard, formatCardText, type StyleCard, styleCardText } from "../cards/load";
+import { type Persona, personaText } from "../cards/personas";
 import { FONT_FAMILIES } from "../core/fonts";
+import type { Treatment } from "../steps/b1a-treatment";
 import type { Concept, Dossier, Script } from "../core/types";
 import { antiSlopBlock, HOUSE_RULES } from "./common";
 
@@ -22,9 +24,25 @@ export const CODE_CATALOGUE = `CODE SCENE CATALOGUE (method "code_scene"; fill c
 - kinetic_type: lines = 1–4 short lines (each ≤ 14 chars) of big brand-font type, last line in the accent colour; align "left" or "center". Put the words in lines, not in overlay.
 - ui_mock: title = window title; lines = 2–6 lines of realistic in-product text that type themselves; highlight = index of the line that lights up.`;
 
-export function scriptUser(c: Concept, d: Dossier, dossierText: string, format: FormatCard, style: StyleCard, targetSec: number, endCardSec: number): string {
+export function treatmentText(t: Treatment): string {
+  return `TREATMENT: core image: ${t.core_image}. Motifs: ${t.motifs.join("; ")}. Rhythm: ${t.rhythm}. Opening: ${t.opening_image}. Ending: ${t.ending_image}. Light: ${t.light}. Type treatment: ${t.type_treatment}. NEVER SHOW: ${t.never_show.join("; ")}.`;
+}
+
+export function scriptUser(
+  c: Concept,
+  d: Dossier,
+  dossierText: string,
+  format: FormatCard,
+  style: StyleCard,
+  targetSec: number,
+  endCardSec: number,
+  direction?: { persona?: Persona; treatment?: Treatment },
+): string {
   const assets = d.assets.filter((a) => a.usableAsReference);
   return `${dossierText}
+
+${direction?.persona ? personaText(direction.persona) : ""}
+${direction?.treatment ? treatmentText(direction.treatment) : ""}
 
 CONCEPT ${c.id}: ${c.idea}
 Hook: ${c.hook}

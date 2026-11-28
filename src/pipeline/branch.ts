@@ -1,5 +1,6 @@
 /** One video, end to end (spec §5 branches): script → storyboard → P1 → animatic → production → edit → review. */
 import { existsSync } from "node:fs";
+import { fallbackVideo } from "../media/ffmpeg";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Config } from "../config";
@@ -10,6 +11,8 @@ import type { Tracer } from "../core/trace";
 import { type Brief, type BranchResult, BranchResult as BranchResultSchema, type Concept, type Dossier, Script, type Timeline } from "../core/types";
 import type { Providers, StepCtx } from "../providers/types";
 import { writeScript } from "../steps/b1-script";
+import { Treatment, writeTreatment } from "../steps/b1a-treatment";
+import { loadPersonas, personaById } from "../cards/personas";
 import { storyboard, StoryboardResult } from "../steps/b2-storyboard";
 import { animatic, brandLogo } from "../steps/b3-animatic";
 import { restyle } from "../steps/p1-diversity";
@@ -54,11 +57,21 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     await writeJson(join(dir, "concept.json"), (await import("../core/types")).Concept, concept);
 
     clock.startStep("script");
+    const persona = personaById(concept.persona) ?? loadPersonas()[(n - 1) % loadPersonas().length];
+    const treatment =
+      (await readJson(join(dir, "treatment.json"), Treatment)) ??
+      (await (async () => {
+        const c = ctx("B1a.treatment");
+        const t = await writeTreatment(concept, persona, deps.dossier, deps.brief, deps.cards, deps.p, c, deps.config);
+        c.step.end();
+        await writeJson(join(dir, "treatment.json"), Treatment, t);
+        return t;
+      })());
     let script =
       (await readJson(join(dir, "script.json"), Script)) ??
       (await (async () => {
         const c = ctx("B1.script");
-        const s = (await writeScript(concept, deps.dossier, deps.brief, deps.p, c, { config: deps.config, cards: deps.cards })).script;
+        const s = (await writeScript(concept, deps.dossier, deps.brief, deps.p, c, { config: deps.config, cards: deps.cards, persona, treatment })).script;
         c.step.end();
         await writeJson(join(dir, "script.json"), Script, s);
         return s;
@@ -162,7 +175,16 @@ async function emergency(n: number, concept: Concept, dir: string, deps: BranchD
     endCard: { line: deps.brief.name, durationSec: deps.config.render.endCardSec },
   };
   await mkdir(dir, { recursive: true });
-  const finalPath = await deps.render.renderTimeline(t, join(dir, "final.mp4"));
+  let finalPath: string;
+  try {
+    finalPath = await deps.render.renderTimeline(t, join(dir, "final.mp4"));
+  } catch (renderErr) {
+    // The renderer itself is failing: an ffmpeg slideshow of any storyboard frames (or a brand-colour card).
+    const sb = await readJson(join(dir, "storyboard.json"), StoryboardResult);
+    const frames = Object.values(sb?.frames ?? {}).map((f) => f.path).filter((p) => existsSync(p));
+    finalPath = await fallbackVideo(frames, t.aspect, sb?.script.durationSec ?? 6, t.palette.bg, join(dir, "final.mp4"));
+    c.step.set({ decision: `emergency: ffmpeg fallback (${frames.length} frames) after renderer error: ${renderErr instanceof Error ? renderErr.message : String(renderErr)}`.slice(0, 400) });
+  }
   c.step.end();
   const result: BranchResult = {
     branch: n, conceptId: concept.id, slug: concept.tags.style, idea: concept.idea, format: concept.tags.format, style: concept.tags.style,

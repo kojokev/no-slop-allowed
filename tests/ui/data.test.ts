@@ -133,3 +133,15 @@ describe("ui data: finished runs", () => {
     expect(r.inFlight).toEqual([]);
   });
 });
+
+describe("ui data: direction", () => {
+  test("a branch shows its persona name and treatment", () => {
+    const { out, run } = fixture();
+    const bd = join(run, "branches", "1-ugc");
+    writeFileSync(join(bd, "concept.json"), JSON.stringify({ id: "c1", idea: "i", hook: "h", tags: { style: "ugc", format: "tiktok" }, persona: "deadpan_observer" }));
+    writeFileSync(join(bd, "treatment.json"), JSON.stringify({ core_image: "a thumb on a pad", rhythm: "stop-start", never_show: ["neon studio"], motifs: [] }));
+    const b = readRun(out, "01-ep-133/2026-11-28T12-56-27-s1").branches[0];
+    expect(b.persona).toBe("Deadpan observer");
+    expect(b.treatment).toMatchObject({ coreImage: "a thumb on a pad", rhythm: "stop-start", neverShow: ["neon studio"] });
+  });
+});

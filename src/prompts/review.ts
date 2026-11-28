@@ -4,7 +4,7 @@ import { scriptText } from "./script";
 export const REVIEW_SYSTEM = "You are a ruthless creative director reviewing a finished promo video before it ships. Judge what is actually on screen and in the audio, not what was intended.";
 
 export function reviewPrompt(s: Script, rubric: string, withEdits: boolean): string {
-  return `The video was made from this script:
+  return `${s.persona ? `Director persona: ${s.persona.replace(/_/g, " ")}.\n` : ""}${s.neverShow?.length ? `It must never show: ${s.neverShow.join("; ")}.\n` : ""}The video was made from this script:
 ${scriptText(s)}
 
 ${rubric}

@@ -14,7 +14,7 @@ export function clipPrompt(shot: Shot, s: Script, fixes: string[] = [], style?: 
     ...rules.slice(1),
     `Keep the scene, subject, lighting (${s.styleRules.lighting}) and colours of the first frame; natural, physically plausible motion; one simple action.`,
     shot.showsProduct ? "The product keeps its exact shape, buttons and colours throughout; do not morph it." : "",
-    fixes.length ? `Avoid: ${fixes.join("; ")}.` : "",
+    fixes.length || s.neverShow?.length ? `Avoid: ${[...(s.neverShow ?? []), ...fixes].join("; ")}.` : "",
     "No text, captions, logos or watermarks.",
   ]
     .filter(Boolean)

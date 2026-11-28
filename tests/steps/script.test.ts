@@ -6,6 +6,7 @@ import { writeScript } from "../../src/steps/b1-script";
 import { fakeProviders } from "../fakes";
 import { testCtx } from "../helpers/ctx";
 import { brief, dossier } from "../helpers/dossier";
+import { fullJudgment } from "../helpers/judge";
 
 const concept: Concept = {
   id: "c1", idea: "The bus is a studio", hook: "A thumb taps a pad and the bus brakes on the beat", structure: ["hook", "build", "payoff"],
@@ -26,11 +27,7 @@ const draft = (endLine: string) => ({
   endCard: { line: endLine },
 });
 
-const pass = () => ({
-  scores: Object.fromEntries(["hook", "one_message", "shot_economy", "concept_match", "brand_presence", "copy"].map((k) => [k, { score: 5, reason: "" }])),
-  hardFails: [],
-  fixes: [],
-});
+const pass = () => fullJudgment("script", 5);
 
 describe("writeScript", () => {
   test("a mechanical problem forces a revision even when the judge is happy", async () => {

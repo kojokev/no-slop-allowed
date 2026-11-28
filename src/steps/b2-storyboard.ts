@@ -11,6 +11,7 @@ import type { Renderer } from "../pipeline/render";
 import { boardJudgeUser, frameJudgeUser, stillPrompt } from "../prompts/storyboard";
 import type { Providers, StepCtx } from "../providers/types";
 import { buildTimeline } from "../timeline/build";
+import { personaById } from "../cards/personas";
 import type { Cards } from "./s3-concepts";
 
 export const Frame = z.object({ url: z.string().optional(), path: z.string() });
@@ -165,7 +166,7 @@ export async function storyboard(inputScript: Script, d: Dossier, p: Providers, 
       .json(
         {
           system: "You are an exacting art director reviewing a storyboard before animation.",
-          user: boardJudgeUser(script, rubricText("board")),
+          user: boardJudgeUser(script, rubricText("board"), script.persona ? `Director persona: ${personaById(script.persona)?.name ?? script.persona}.` : ""),
           schema: BoardJudged,
           schemaName: "board_judge",
           role: "judge",

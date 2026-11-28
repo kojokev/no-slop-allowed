@@ -56,6 +56,7 @@ export const ConfigSchema = z.object({
     ttsRetries: z.number().int().min(0),
     reviewEditPasses: z.number().int().min(0),
     secondCut: z.boolean(),
+    treatment: z.boolean(),
   }),
   models: z.object({
     llm: z.object({

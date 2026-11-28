@@ -12,6 +12,10 @@ import type { Providers, StepCtx } from "../providers/types";
 import { checkScript, repairScript, scriptTotalSec } from "../script/checks";
 import { wrapLines } from "../timeline/build";
 import type { Cards } from "./s3-concepts";
+import type { Persona } from "../cards/personas";
+import { personaText } from "../cards/personas";
+import type { Treatment } from "./b1a-treatment";
+import { treatmentText } from "../prompts/script";
 
 /** LLM-facing code scene: explicit fields (a free-form props record comes back empty). */
 const CodeSceneDraft = z.object({
@@ -82,14 +86,15 @@ export async function writeScript(
   b: Brief,
   p: Providers,
   ctx: StepCtx,
-  deps: { config: Config; cards: Cards },
+  deps: { config: Config; cards: Cards; persona?: Persona; treatment?: Treatment },
 ): Promise<{ script: Script; result: JudgeResult; exit: string }> {
   const format = deps.cards.formats[concept.tags.format];
   const style = deps.cards.styles[concept.tags.style];
   const endCardSec = deps.config.render.endCardSec;
   const targetSec = b.constraints.lengthSec ?? format.lengthSec[0];
   const dossierText = dossierBlock(d, b);
-  const brief = scriptUser(concept, d, dossierText, format, style, targetSec, endCardSec);
+  const brief = scriptUser(concept, d, dossierText, format, style, targetSec, endCardSec, { persona: deps.persona, treatment: deps.treatment });
+  const direction = [deps.persona ? personaText(deps.persona) : "", deps.treatment ? treatmentText(deps.treatment) : ""].filter(Boolean).join("\n");
 
   const toScript = (x: Draft): Script => {
     const shots = x.shots.map(({ codeScene, ...shot }) => {
@@ -99,7 +104,17 @@ export async function writeScript(
       return { ...shot, codeScene: { component, props } };
     });
     const endCard = b.constraints.cta ? { ...x.endCard, cta: b.constraints.cta } : x.endCard;
-    const s = Script.parse({ ...x, endCard, shots, conceptId: concept.id, format: format.id, aspect: format.aspect, durationSec: 0 });
+    const s = Script.parse({
+      ...x,
+      endCard,
+      shots,
+      conceptId: concept.id,
+      format: format.id,
+      aspect: format.aspect,
+      durationSec: 0,
+      ...(deps.treatment ? { neverShow: deps.treatment.never_show } : {}),
+      ...(deps.persona ? { persona: deps.persona.id } : {}),
+    });
     return { ...s, durationSec: scriptTotalSec(s, endCardSec) };
   };
 
@@ -108,7 +123,7 @@ export async function writeScript(
     const j = await p.llm.json(
       {
         system: "You are a demanding creative director reviewing a shot list before production.",
-        user: `${dossierText}\n\nCONCEPT: ${concept.idea}\nHOOK: ${concept.hook}\n\n${scriptText(s)}\n\n${rubricText("script")}`,
+        user: `${dossierText}\n\nCONCEPT: ${concept.idea}\nHOOK: ${concept.hook}\n${direction}\n\n${scriptText(s)}\n\n${rubricText("script")}`,
         schema: judgmentFor("script"),
         schemaName: "script_judge",
         role: "judge",
@@ -127,7 +142,7 @@ export async function writeScript(
         .catch(() => draft())
         .catch(() => {
           typeOnly = true;
-          return typeOnlyScript(concept, d, b, format, endCardSec, targetSec);
+          return { ...typeOnlyScript(concept, d, b, format, endCardSec, targetSec), ...(deps.treatment ? { neverShow: deps.treatment.never_show } : {}), ...(deps.persona ? { persona: deps.persona.id } : {}) };
         }),
     judge,
     revise: async (s, r) =>

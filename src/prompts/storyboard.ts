@@ -28,7 +28,7 @@ export function stillPrompt(shot: Shot, s: Script, style: StyleCard, d: Dossier,
     `Look: ${style.vocabulary}. Lighting: ${r.lighting}. Lens: ${r.lens}. Texture: ${r.texture}. Colour palette: ${r.palette.bg}, ${r.palette.fg}, ${r.palette.accent}.`,
     fixes.length ? `Fix: ${fixes.join("; ")}.` : "",
     ...rulesFor(style.id).slice(1).filter((x) => !/^Avoid:/.test(x) && !/micro-movement|slow motion|Clothing and hair/.test(x)),
-    `No text, letters, numbers, logos, watermarks or captions anywhere in the image. Avoid: ${[...style.banned, ...ANTI_SLOP.visuals.slice(0, 5)].join(", ")}.`,
+    `No text, letters, numbers, logos, watermarks or captions anywhere in the image. Avoid: ${[...(s.neverShow ?? []), ...style.banned, ...ANTI_SLOP.visuals.slice(0, 5)].join(", ")}.`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -45,8 +45,9 @@ ${rubric}
 Return one judgment per candidate (index from 0, in order).`;
 }
 
-export function boardJudgeUser(s: Script, rubric: string): string {
-  return `This contact sheet shows the storyboard frames in order (left to right, top to bottom):
+export function boardJudgeUser(s: Script, rubric: string, personaLine = ""): string {
+  return `${personaLine}${s.neverShow?.length ? `\nThis film must never show: ${s.neverShow.join("; ")} (hard fail anti_slop if it does).\n` : ""}
+This contact sheet shows the storyboard frames in order (left to right, top to bottom):
 ${s.shots.map((x, i) => `${i + 1}. ${x.id} — ${x.see}`).join("\n")}
 
 ${rubric}
