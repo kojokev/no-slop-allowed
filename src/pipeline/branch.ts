@@ -8,7 +8,7 @@ import type { Barrier } from "../core/barrier";
 import type { RunClock } from "../core/clock";
 import { readJson, writeJson } from "../core/runfs";
 import type { Tracer } from "../core/trace";
-import { type Brief, type BranchResult, BranchResult as BranchResultSchema, type Concept, type Dossier, Script, type Timeline } from "../core/types";
+import { type Brief, type BranchResult, BranchResult as BranchResultSchema, type Concept, type Dossier, Script, type StyleId, type Timeline } from "../core/types";
 import type { Providers, StepCtx } from "../providers/types";
 import { writeScript } from "../steps/b1-script";
 import { Treatment, writeTreatment } from "../steps/b1a-treatment";
@@ -40,7 +40,7 @@ export type BranchDeps = {
   finish?: (a: FinishArgs) => Promise<{ finalPath: string; score: number; result: BranchResult["result"]; usedFallbacks: string[] }>;
 };
 
-export type FinishArgs = { n: number; script: Script; sb: StoryboardResult; dir: string; ctx: (name: string) => StepCtx; animaticPath: string; deps: BranchDeps };
+export type FinishArgs = { n: number; script: Script; sb: StoryboardResult; dir: string; ctx: (name: string) => StepCtx; animaticPath: string; deps: BranchDeps; style: StyleId };
 
 export async function runBranch(n: number, concept: Concept, deps: BranchDeps): Promise<BranchResult> {
   const dir = join(deps.runRoot, "branches", `${n}-${concept.tags.style}`);
@@ -105,7 +105,7 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     a.step.set({ outputs: { animaticPath } });
     a.step.end();
 
-    const fin = await (deps.finish ?? productionFinish)({ n, script: sb.script, sb, dir, ctx, animaticPath, deps });
+    const fin = await (deps.finish ?? productionFinish)({ n, script: sb.script, sb, dir, ctx, animaticPath, deps, style: concept.tags.style });
     const result: BranchResult = {
       branch: n,
       conceptId: concept.id,

@@ -51,7 +51,7 @@ const brandLine = (s: Script) => s.endCard.line;
 
 export type TimelineMedia = {
   frames: Record<string, { url?: string; path: string }>;
-  clips?: Record<string, MediaOut | null>;
+  clips?: Record<string, (MediaOut & { startSec?: number }) | null>;
   musicUrl?: string;
   voUrl?: string;
   voDurationSec?: number;
@@ -67,7 +67,7 @@ export function buildTimeline(s: Script, m: TimelineMedia, brand: { logoUrl?: st
     shots: s.shots.map((shot, i) => {
       const base = { id: shot.id, durationSec: shot.durationSec, ...(shot.overlay ? { overlay: shot.overlay } : {}) };
       const clip = m.clips?.[shot.id];
-      if (clip) return { ...base, kind: "clip" as const, src: clip.url };
+      if (clip) return { ...base, kind: "clip" as const, src: clip.url, ...(clip.startSec ? { clipStartSec: clip.startSec } : {}) };
       if (shot.method === "code_scene" && shot.codeScene) {
         if (shot.codeScene.component !== "kinetic_type") return { ...base, kind: "code" as const, code: shot.codeScene };
         // Safety net: a type scene with no lines takes its overlay (and then doesn't repeat it as an overlay).

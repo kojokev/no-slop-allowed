@@ -36,7 +36,7 @@ async function produceEditReview(a: FinishArgs) {
     c.step.end();
     return stillsFinal(a, "clock");
   }
-  const prod = await produce(sb.script, sb.frames, deps.dossier, deps.p, c, { config: deps.config, captions: deps.cards.formats[sb.script.format].captions });
+  const prod = await produce(sb.script, sb.frames, deps.dossier, deps.p, c, { config: deps.config, captions: deps.cards.formats[sb.script.format].captions, style: a.style });
   c.step.end();
   await writeFile(join(dir, "production.json"), JSON.stringify(prod, null, 2)).catch(() => undefined);
 

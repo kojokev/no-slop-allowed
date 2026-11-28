@@ -206,6 +206,8 @@ export const TimelineShot = z.object({
   durationSec: z.number(),
   kind: z.enum(["still", "clip", "code"]),
   src: z.string().optional(),
+  /** For a segment of a multi-shot clip: where in the clip this shot starts. */
+  clipStartSec: z.number().optional(),
   motion: z.enum(MOTIONS).optional(),
   code: CodeScene.optional(),
   overlay: z.string().optional(),

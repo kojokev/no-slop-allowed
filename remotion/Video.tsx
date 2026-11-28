@@ -35,7 +35,7 @@ const Overlay: React.FC<{ text: string; t: Timeline }> = ({ text, t }) => {
 
 const ShotView: React.FC<{ shot: TimelineShot; t: Timeline }> = ({ shot, t }) => {
   let body: React.ReactNode = <AbsoluteFill style={{ backgroundColor: t.palette.bg }} />;
-  if (shot.kind === "clip" && shot.src) body = <Clip src={shot.src} />;
+  if (shot.kind === "clip" && shot.src) body = <Clip src={shot.src} startSec={shot.clipStartSec} />;
   else if (shot.kind === "still" && shot.src) body = <StillMotion src={shot.src} motion={shot.motion} />;
   else if (shot.kind === "code" && shot.code) {
     const p = shot.code.props;

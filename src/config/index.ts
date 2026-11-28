@@ -65,6 +65,9 @@ export const ConfigSchema = z.object({
     reviewEditPasses: z.number().int().min(0),
     secondCut: z.boolean(),
     treatment: z.boolean(),
+    multiShot: z.boolean(),
+    clipGroupMaxSec: z.number().int().min(3),
+    clipGroupMaxShots: z.number().int().min(1),
   }),
   models: z.object({
     llm: z.object({
@@ -80,6 +83,7 @@ export const ConfigSchema = z.object({
     }),
     still: z.object({ draft: Role, t2i: Role, redo: Role }),
     clip: z.object({ primary: Role, alternate: Role }),
+    multiclip: z.object({ primary: Role }),
     music: z.object({ primary: Role }),
     tts: z.object({ primary: Role }),
     stt: z.object({ primary: Role }),

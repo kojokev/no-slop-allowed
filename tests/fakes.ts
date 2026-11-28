@@ -31,6 +31,7 @@ export function fakeProviders(handlers: Record<string, JsonHandler> = {}, opts: 
   const media: Media = {
     still: vi.fn(async () => ({ url: "https://example.invalid/still.png", path: f.png })),
     clip: vi.fn(async () => ({ url: "https://example.invalid/clip.mp4", path: f.mp4 })),
+    multiClip: vi.fn(async () => ({ url: "https://example.invalid/group.mp4", path: f.mp4 })),
     music: vi.fn(async () => ({ url: "https://example.invalid/music.mp3", path: f.mp3 })),
     tts: vi.fn(async () => ({ url: "https://example.invalid/vo.mp3", path: f.mp3 })),
     stt: vi.fn(async () => ({ text: "", words: [] })),

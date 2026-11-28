@@ -1,9 +1,11 @@
 /** B4 Production (spec §7): clips (retry → alternate → still), music, voiceover with STT check → captions. */
 import { join } from "node:path";
+import { z } from "zod";
+import { groupShots, multiShotPrompt, type ShotGroup } from "../production/multishot";
 import type { Config } from "../config";
 import { retryThenFallback } from "../core/loop";
-import type { CaptionCue, Dossier, JudgeResult, Script, Shot } from "../core/types";
-import { rubricText } from "../judges/rubrics";
+import type { CaptionCue, Dossier, JudgeResult, Script, Shot, StyleId } from "../core/types";
+import { meanScore, rubricText } from "../judges/rubrics";
 import { judgmentFor, judgmentSchema } from "../judges/schemas";
 import { frameAt, probe } from "../media/ffmpeg";
 import { clipJudgePrompt, clipPrompt, musicPrompt } from "../prompts/production";
@@ -33,8 +35,13 @@ export function captionsFrom(words: SttWord[], offsetSec: number, perCue = 4): C
   return cues;
 }
 
+/** A clip for one shot; startSec is set when the shot is a segment of a multi-shot clip. */
+export type Clip = MediaOut & { startSec?: number };
+
+const GroupJudged = z.object({ segments: z.array(judgmentFor("clip").extend({ shotId: z.string() })) });
+
 export type Production = {
-  clips: Record<string, MediaOut | null>;
+  clips: Record<string, Clip | null>;
   musicUrl?: string;
   musicPath?: string;
   voUrl?: string;
@@ -53,7 +60,7 @@ export async function produce(
   d: Dossier,
   p: Providers,
   ctx: StepCtx,
-  deps: { config: Config; captions?: boolean },
+  deps: { config: Config; captions?: boolean; style?: StyleId },
 ): Promise<Production> {
   const { config } = deps;
   const notes: string[] = [];
@@ -80,24 +87,75 @@ export async function produce(
     return merge(watched, drift);
   };
 
-  const clipJobs = s.shots
-    .filter((shot) => shot.method === "ai_video" && frames[shot.id]?.url)
-    .map(async (shot) => {
-      const out = await retryThenFallback<MediaOut | null>({
-        attempts: config.loops.clipAttempts.map((tier, i) => async (prev?: JudgeResult) => {
-          const r = await p.media.clip({ imageUrl: frames[shot.id].url as string, prompt: clipPrompt(shot, s, prev?.fixes.slice(0, 3)), aspect: s.aspect, durationSec: shot.durationSec, tier, salt: `${shot.id}-${i}` }, ctx);
-          return r;
-        }),
-        check: async (c) => (c ? check(shot)(c) : { scores: {}, hardFails: ["no_clip"], fixes: [] }),
-        fallback: async () => null,
-        clock: ctx.clock,
-        budgetKey: "production",
-        threshold: config.thresholds.pass,
-        acceptFloor: config.thresholds.acceptFloor,
-      });
-      notes.push(`${shot.id}:${out.exit}`);
-      return [shot.id, out.result] as const;
+  /** One shot on its own: retry, then the alternate model, then the still (the per-shot ladder). */
+  const singleShot = async (shot: Shot, tiers: ("primary" | "alternate")[]) => {
+    const out = await retryThenFallback<MediaOut | null>({
+      attempts: tiers.map((tier, i) => async (prev?: JudgeResult) =>
+        p.media.clip({ imageUrl: frames[shot.id].url as string, prompt: clipPrompt(shot, s, prev?.fixes.slice(0, 3), deps.style), aspect: s.aspect, durationSec: shot.durationSec, tier, salt: `${shot.id}-${tier}-${i}` }, ctx),
+      ),
+      check: async (c) => (c ? check(shot)(c) : { scores: {}, hardFails: ["no_clip"], fixes: [] }),
+      fallback: async () => null,
+      clock: ctx.clock,
+      budgetKey: "production",
+      threshold: config.thresholds.pass,
+      acceptFloor: config.thresholds.acceptFloor,
     });
+    notes.push(`${shot.id}:${out.exit}`);
+    return [shot.id, out.result] as [string, Clip | null];
+  };
+
+  /**
+   * A multi-shot group (spec §4.1): one clip, judged per shot segment in one call; a rewritten second attempt;
+   * segments that still fail are replaced on their own by single-shot clips on the alternate model.
+   */
+  const groupJob = async (g: ShotGroup, continuesFrom: string | undefined): Promise<[string, Clip | null][]> => {
+    const prompt = multiShotPrompt(g, s, deps.style ?? "cinematic", continuesFrom);
+    const judge = async (clip: MediaOut) => {
+      const timings = g.shots.map((x, i) => `${x.id}: ${g.segments[i].startSec}–${g.segments[i].startSec + g.segments[i].sec}s — ${x.see}`).join("\n");
+      const r = await p.llm.watchVideo(
+        {
+          videoUrls: [clip.url],
+          system: "You are an exacting video QA lead.",
+          prompt: `This clip covers several shots, in order:\n${timings}\n\nJudge each shot's segment separately (by its timing).${g.shots.some((x) => x.showsProduct) ? ` The product is: ${d.product.what}.` : ""}\n\n${rubric}`,
+          schema: GroupJudged,
+        },
+        ctx,
+      );
+      return new Map(r.segments.map((x) => [x.shotId, x as JudgeResult]));
+    };
+    let best: { clip: MediaOut; judged: Map<string, JudgeResult> | null; failing: string[] } | null = null;
+    for (let attempt = 0; attempt < 2 && !ctx.clock.shouldFallback("production"); attempt++) {
+      const fixes: string[] = best ? [...(best.judged?.values() ?? [])].flatMap((r) => r.fixes).slice(0, 4) : [];
+      const clip: MediaOut | null = await p.media
+        .multiClip({ frames: g.shots.map((x) => frames[x.id].url as string), segments: g.segments.map((x) => x.sec), prompt: fixes.length ? `${prompt.full}\nAvoid: ${fixes.join("; ")}.` : prompt.full, perShot: prompt.perShot, aspect: s.aspect, salt: `${g.id}-${attempt}` }, ctx)
+        .catch(() => null);
+      if (!clip) continue;
+      const judged = await judge(clip).catch(() => null); // judge unavailable: accept unjudged
+      const failing = judged ? g.shots.filter((x) => { const r = judged.get(x.id); return !r || r.hardFails.length > 0 || meanScore(r) < config.thresholds.acceptFloor; }).map((x) => x.id) : [];
+      if (!best || failing.length < best.failing.length) best = { clip, judged, failing };
+      if (failing.length === 0) break;
+    }
+    notes.push(`${g.id}:${g.shots.length} shots in one clip${best ? (best.failing.length ? `; replacing ${best.failing.join(",")}` : "") : "; failed"}`);
+    const out: [string, Clip | null][] = [];
+    for (const [i, shot] of g.shots.entries()) {
+      if (best && !best.failing.includes(shot.id)) out.push([shot.id, { ...best.clip, startSec: g.segments[i].startSec }]);
+      else out.push(await singleShot(shot, best ? ["alternate"] : config.loops.clipAttempts));
+    }
+    return out;
+  };
+
+  const groups = config.loops.multiShot ? groupShots(s, frames, { maxSec: config.loops.clipGroupMaxSec, maxShots: config.loops.clipGroupMaxShots }) : [];
+  const multi = groups.filter((g) => g.shots.length > 1);
+  const grouped = new Set(multi.flatMap((g) => g.shots.map((x) => x.id)));
+  const lastOf = (g: ShotGroup) => {
+    const prevIdx = s.shots.findIndex((x) => x.id === g.shots[0].id) - 1;
+    const prev = s.shots[prevIdx];
+    return prev ? `${prev.see}${prev.blocking ? ` (${prev.blocking})` : ""}` : undefined;
+  };
+  const clipJobs = [
+    ...multi.map((g) => groupJob(g, lastOf(g))),
+    ...s.shots.filter((shot) => shot.method === "ai_video" && frames[shot.id]?.url && !grouped.has(shot.id)).map(async (shot) => [await singleShot(shot, config.loops.clipAttempts)]),
+  ];
 
   const musicJob = p.media
     .music({ prompt: musicPrompt(s), lengthSec: s.durationSec + 1 }, ctx)
@@ -125,7 +183,8 @@ export async function produce(
     return best;
   })();
 
-  const [clipPairs, music, vo] = await Promise.all([Promise.all(clipJobs), musicJob, voJob]);
+  const [clipLists, music, vo] = await Promise.all([Promise.all(clipJobs), musicJob, voJob]);
+  const clipPairs = clipLists.flat();
   const musicUrl = music?.url;
   const voDurationSec = vo?.words.length ? vo.words[vo.words.length - 1].end : undefined;
   const result: Production = {

@@ -5,6 +5,9 @@
     "still": {
       "redo": { "endpoint": "bytedance/seedream/v5.5/edit", "params": { "output_format": "png" } }
     },
+    "multiclip": {
+      "primary": { "endpoint": "google/gemini-omni-flash/v1.2/reference-to-video", "params": { "resolution": "720p" } }
+    },
     "clip": {
       "primary": { "endpoint": "google/gemini-omni-flash/v1.2/image-to-video", "params": { "resolution": "720p" } },
       "alternate": { "endpoint": "google/gemini-omni-flash/v1.2/image-to-video", "params": { "resolution": "720p" } }

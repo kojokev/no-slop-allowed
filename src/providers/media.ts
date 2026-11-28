@@ -72,6 +72,25 @@ function clipCall(role: Role, r: { imageUrl: string; prompt: string; aspect: Asp
   throw new Error(`no clip adapter for ${role.endpoint}; add one in src/providers/media.ts`);
 }
 
+function multiClipCall(role: Role, r: { frames: string[]; segments: number[]; prompt: string; perShot: string[]; aspect: Aspect }) {
+  const total = r.segments.reduce((a, b) => a + b, 0);
+  const vertical = r.aspect === "16:9" ? "16:9" : "9:16";
+  if (role.endpoint.startsWith("kling/")) {
+    // Native multi-shot: the first frame starts the clip, the rest are ordered keyframes, one prompt per shot.
+    return {
+      ...role.params,
+      start_image_url: r.frames[0],
+      ...(r.frames.length > 1 ? { middle_image_urls: r.frames.slice(1, 9) } : {}),
+      multi_prompt: r.perShot.map((prompt, i) => ({ duration: r.segments[i], prompt })),
+    };
+  }
+  if (role.endpoint.includes("seedance")) {
+    return { ...role.params, image_urls: r.frames.slice(0, 10), prompt: r.prompt, duration: String(Math.min(30, Math.max(4, total))), aspect_ratio: vertical, generate_audio: false };
+  }
+  // Reference-to-video (Gemini Omni Flash and similar): frames as references, the full timed prompt.
+  return { ...role.params, image_urls: r.frames.slice(0, 10), prompt: r.prompt, duration: Math.min(15, Math.max(3, total)), aspect_ratio: vertical };
+}
+
 export function createMedia(config: Config): Media {
   const m = config.models;
   return {
@@ -86,6 +105,13 @@ export function createMedia(config: Config): Media {
     async clip(r, ctx) {
       const role = r.tier === "primary" ? m.clip.primary : m.clip.alternate;
       const data = await falCall<{ video: FalFile }>(role.endpoint, clipCall(role, r), ctx, { salt: r.salt, timeoutMs: role.timeoutMs });
+      if (!data.video?.url) throw new Error(`${role.endpoint} returned no video`);
+      return out(data.video.url, ctx);
+    },
+
+    async multiClip(r, ctx) {
+      const role = m.multiclip.primary;
+      const data = await falCall<{ video: FalFile }>(role.endpoint, multiClipCall(role, r), ctx, { salt: r.salt, timeoutMs: role.timeoutMs });
       if (!data.video?.url) throw new Error(`${role.endpoint} returned no video`);
       return out(data.video.url, ctx);
     },

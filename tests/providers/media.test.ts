@@ -66,3 +66,24 @@ describe("media adapters read endpoints and params from config", () => {
     expect(r.words.map((w) => w.text)).toEqual(["Hey", "this"]);
   });
 });
+
+describe("multiClip (spec §4.1)", () => {
+  const req = { frames: ["https://f/1.png", "https://f/2.png", "https://f/3.png"], segments: [3, 3, 3], prompt: "FULL", perShot: ["p1", "p2", "p3"], aspect: "9:16" as const, salt: "g1" };
+
+  test("Kling gets the first frame as start, the rest as ordered keyframes, and one prompt per shot", async () => {
+    subscribe.mockResolvedValueOnce({ data: { video: { url: "https://cdn/g.mp4" } } });
+    await createMedia(loadConfig()).multiClip(req, testCtx());
+    const [endpoint, { input }] = subscribe.mock.calls[0];
+    expect(endpoint).toBe("kling/v4/image-to-video");
+    expect(input).toMatchObject({ start_image_url: "https://f/1.png", middle_image_urls: ["https://f/2.png", "https://f/3.png"], multi_prompt: [{ duration: 3, prompt: "p1" }, { duration: 3, prompt: "p2" }, { duration: 3, prompt: "p3" }] });
+    expect(input.duration).toBeUndefined();
+  });
+
+  test("dev models use reference-to-video with every frame as a reference and the full timed prompt", async () => {
+    subscribe.mockResolvedValueOnce({ data: { video: { url: "https://cdn/g.mp4" } } });
+    await createMedia(loadConfig({ profile: "dev" })).multiClip(req, testCtx());
+    const [endpoint, { input }] = subscribe.mock.calls[0];
+    expect(endpoint).toBe("google/gemini-omni-flash/v1.2/reference-to-video");
+    expect(input).toMatchObject({ image_urls: req.frames, prompt: "FULL", duration: 9, aspect_ratio: "9:16" });
+  });
+});

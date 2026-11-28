@@ -44,7 +44,10 @@
     "ttsRetries": 1,
     "reviewEditPasses": 1,
     "secondCut": true,
-    "treatment": true
+    "treatment": true,
+    "multiShot": true,
+    "clipGroupMaxSec": 15,
+    "clipGroupMaxShots": 6
   },
   "models": {
     "llm": {
@@ -66,6 +69,9 @@
     "clip": {
       "primary": { "endpoint": "kling/v4/image-to-video", "params": { "resolution": "1080p" }, "timeoutMs": 420000 },
       "alternate": { "endpoint": "google/gemini-omni-flash/v1.2/image-to-video", "params": { "resolution": "1080p" }, "timeoutMs": 420000 }
+    },
+    "multiclip": {
+      "primary": { "endpoint": "kling/v4/image-to-video", "params": { "resolution": "1080p" }, "timeoutMs": 600000 }
     },
     "music": {
       "primary": { "endpoint": "elevenlabs/music/v2.5", "params": { "force_instrumental": true }, "timeoutMs": 240000 }

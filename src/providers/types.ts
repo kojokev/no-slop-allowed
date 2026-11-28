@@ -48,6 +48,11 @@ export interface Media {
     r: { imageUrl: string; prompt: string; aspect: Aspect; durationSec: number; tier: "primary" | "alternate"; salt?: string },
     ctx: StepCtx,
   ): Promise<MediaOut>;
+  /** One clip covering several shots (spec §4.1): frames are the shots' storyboard frames in order. */
+  multiClip(
+    r: { frames: string[]; segments: number[]; prompt: string; perShot: string[]; aspect: Aspect; salt?: string },
+    ctx: StepCtx,
+  ): Promise<MediaOut>;
   music(r: { prompt: string; lengthSec: number }, ctx: StepCtx): Promise<MediaOut>;
   tts(r: { text: string; salt?: string }, ctx: StepCtx): Promise<MediaOut>;
   stt(r: { audioUrl: string }, ctx: StepCtx): Promise<{ text: string; words: SttWord[] }>;
