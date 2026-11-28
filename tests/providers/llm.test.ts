@@ -174,3 +174,21 @@ describe("image payloads", () => {
     expect(url.length).toBeLessThan(900_000);
   });
 });
+
+describe("account concurrency 429s are retried while the clock allows", () => {
+  test("ten concurrency rejections in a row still end in success (more than the retry count)", async () => {
+    const limited = () => new Response(JSON.stringify({ detail: "Reached concurrent requests limit of 2", type: "concurrent_requests_limit" }), { status: 429 });
+    for (let i = 0; i < 10; i++) fetchMock.mockResolvedValueOnce(limited());
+    fetchMock.mockResolvedValueOnce(reply('{"a":7}'));
+    const llm = createLlm(loadConfig());
+    expect(await llm.json({ system: "s", user: "u", schema: Schema, schemaName: "t" }, testCtx())).toEqual({ a: 7 });
+    expect(fetchMock).toHaveBeenCalledTimes(11);
+  });
+
+  test("an ordinary server error still stops at the retry count", async () => {
+    fetchMock.mockImplementation(async () => new Response("boom", { status: 500 }));
+    const llm = createLlm(loadConfig());
+    await expect(llm.json({ system: "s", user: "u", schema: Schema, schemaName: "t" }, testCtx())).rejects.toThrow(/500/);
+    expect(fetchMock.mock.calls.length).toBe(loadConfig().models.llm.retries + 1);
+  });
+});

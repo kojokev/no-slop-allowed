@@ -76,9 +76,14 @@ type ChatReply = {
 };
 
 /** 429s here are usually the account concurrency limit, so retries are patient (config.models.llm.retries). */
+/** fal rejects with this when the account's concurrency limit is full (possibly by another process on the same key). */
+const isConcurrencyLimit = (err: unknown) => (err as { status?: number })?.status === 429 && /concurrent/i.test(String((err as Error)?.message));
+const MAX_CONCURRENCY_WAITS = 60;
+
 async function postChat(url: string, body: Record<string, unknown>, timeoutMs: number, retries: number, ctx: StepCtx): Promise<ChatReply> {
   let lastErr: unknown;
-  for (let attempt = 0; attempt <= retries; attempt++) {
+  let waits = 0;
+  for (let attempt = 0; attempt <= retries; ) {
     try {
       // One account-wide queue: chat calls share the fal limiter with media jobs (the account limit covers both).
       return await falLimiter()(async () => {
@@ -93,8 +98,14 @@ async function postChat(url: string, body: Record<string, unknown>, timeoutMs: n
       });
     } catch (err) {
       lastErr = err;
+      // A full account is a wait, not a failure: keep waiting while the run has time (doesn't use up retries).
+      if (isConcurrencyLimit(err) && waits < MAX_CONCURRENCY_WAITS && ctx.clock.remaining() > 20_000) {
+        await sleep(backoffMs(Math.min(waits++, 3)));
+        continue;
+      }
       if (!isRetryable(err) || attempt === retries || ctx.clock.remaining() < 15_000) break;
       await sleep(backoffMs(attempt));
+      attempt++;
     }
   }
   throw lastErr;

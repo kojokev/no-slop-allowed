@@ -4,7 +4,7 @@ import { extname, join } from "node:path";
 import { fal } from "@fal-ai/client";
 import type { Config } from "../config";
 import { ASPECT_SIZE, type Aspect } from "../core/types";
-import { falCache, falCall, setFalLimit } from "./fal";
+import { falCache, falCall, falLimiter, setFalLimit } from "./fal";
 import { createLlm } from "./llm";
 import type { Media, MediaOut, Providers, StepCtx } from "./types";
 
@@ -149,7 +149,7 @@ export function createMedia(config: Config): Media {
       const hit = await falCache().get<string>(key);
       if (hit) return hit;
       const type = Object.entries(EXT_BY_TYPE).find(([, e]) => e === extname(path).toLowerCase())?.[0] ?? "application/octet-stream";
-      const url = await fal.storage.upload(new Blob([buf], { type }));
+      const url = await falLimiter()(() => fal.storage.upload(new Blob([buf], { type })));
       await falCache().set(key, url);
       return url;
     },
