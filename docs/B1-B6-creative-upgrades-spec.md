@@ -29,6 +29,17 @@
 - No real identifiable people. Personas are described by traits, never by real director names.
 - The existing anti-slop list and logo-swap test still apply.
 
+### Run-wide constraints for now (added 28 Nov)
+
+These override the format cards and any other length or clip rules in this spec until they're lifted.
+
+1. **Length: 30–45 seconds, every video.** Every video is a social ad, so B1 writes every script for 30–45 s whatever the format card says. A script outside 30–45 s fails the mechanical script check.
+2. **Clip prompts of about 10–15 seconds.** B4 breaks the video into multi-shot clip prompts of about 10 or 15 s each, the same way we break down our own video prompts (see 4.1 and 8.3). Each clip's length is set by the maximum duration the routed video model supports: use 15 s clips where the model allows 15 s, otherwise 10 s, never longer than the model's limit. A 30–45 s video is therefore about 2–4 clips.
+3. **Stitch the clips so the video flows.** Once the clips are generated, B5 joins them in script order into one continuous video. Each clip boundary should feel like a planned cut, not a jump: the last moment of one clip and the first moment of the next match in subject, position and action. The next clip's prompt describes where the previous clip ended.
+4. **Character positions and consistency.** The script records where each character is in the frame (left, centre or right, and foreground or background) for every shot. That placement carries across clips unless the script deliberately moves them, and every clip prompt states it in FIXED POSITIONS (8.3). Every clip uses the same character reference sheets (3.1), so each character looks the same in every clip.
+
+**Accept when:** a run's videos are all 30–45 s long; each video is built from 10–15 s clips no longer than the routed model's limit; the clips play back in order as one continuous video; and a character who starts on the left of frame is still on the left in the next clip unless the script moved them.
+
 ---
 
 ## 1. Budget
