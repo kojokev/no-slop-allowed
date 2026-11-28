@@ -1,0 +1,119 @@
+/** One brief → N ranked videos + traces.json (spec §5): shared steps, N parallel branches, portfolio steps. */
+import { existsSync } from "node:fs";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { z } from "zod";
+import { loadFormatCards, loadProvocations, loadStyleCards } from "../cards/load";
+import { type Config, loadConfig } from "../config";
+import type { BudgetKey } from "../config/budgets";
+import { Barrier } from "../core/barrier";
+import { RunClock } from "../core/clock";
+import { makeRng } from "../core/rng";
+import { readJson, runPaths, writeJson } from "../core/runfs";
+import { Tracer } from "../core/trace";
+import { Angle, Brief, Concept, Dossier, ScoredConcept, type Summary } from "../core/types";
+import { HISTORY_DIR, readHistory, readStyleCounts } from "../history/history";
+import { createProviders } from "../providers/media";
+import type { Providers, StepCtx } from "../providers/types";
+import { deliver } from "../steps/p3-deliver";
+import { rank } from "../steps/p2-rank";
+import { crossBoardCheck } from "../steps/p1-diversity";
+import { intake } from "../steps/s0-intake";
+import { research } from "../steps/s1-research";
+import { angles as writeAngles } from "../steps/s2-angles";
+import { conceptPool, planSlots } from "../steps/s3-concepts";
+import { selectStep } from "../steps/s4-select";
+import { type BranchDeps, runBranch } from "./branch";
+import { type Renderer, remotionRenderer } from "./render";
+
+export type RunOpts = {
+  count: number;
+  seed?: number;
+  dev?: boolean;
+  configPath?: string;
+  config?: Config;
+  resume?: string;
+  outputsDir?: string;
+  historyDir?: string;
+  providers?: Providers;
+  render?: Renderer;
+  finish?: BranchDeps["finish"];
+};
+
+const RunMeta = z.object({ brief: z.string(), seed: z.number(), count: z.number(), dev: z.boolean(), startedAt: z.string() });
+
+export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> {
+  const meta = o.resume ? await readJson(join(o.resume, "run.json"), RunMeta) : undefined;
+  const seed = meta?.seed ?? o.seed ?? Math.floor(Math.random() * 2 ** 31);
+  const count = meta?.count ?? o.count;
+  const dev = meta?.dev ?? !!o.dev;
+  const config = o.config ?? loadConfig({ profile: dev ? "dev" : undefined, overridePath: o.configPath });
+  const slug = basename(briefPath).replace(/\.md$/i, "");
+  const runId = o.resume ? basename(o.resume) : `${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}-s${seed}`;
+  const runDir = o.resume ?? join(o.outputsDir ?? "outputs", slug, runId);
+  const paths = runPaths(runDir);
+  const historyDir = o.historyDir ?? HISTORY_DIR;
+  await mkdir(paths.work, { recursive: true });
+  if (!meta) await writeFile(paths.file("run.json"), JSON.stringify({ brief: briefPath, seed, count, dev, startedAt: new Date().toISOString() }, null, 2));
+
+  const p = o.providers ?? createProviders(config);
+  const render = o.render ?? (await remotionRenderer(config.limits.render));
+  const tracer = new Tracer(runDir, { brief: briefPath, run_id: runId, config: { count, seed, dev, profile: dev ? "dev" : "base", resumed: !!o.resume } });
+  const clock = new RunClock({ budgets: config.budgets, targetMs: config.run.targetMs, hardCapMs: config.run.hardCapMs });
+  const ctx = (name: string, model?: string): StepCtx => ({ step: tracer.step(name, { stage: "shared", model }), clock, seed, workDir: paths.work, dev });
+  const cards = { formats: loadFormatCards(), styles: loadStyleCards() };
+  const rng = makeRng(seed);
+
+  /** Reuse a step's validated output on resume; otherwise compute, persist and trace it. */
+  async function cached<T>(file: string, schema: z.ZodType<T>, name: string, budget: BudgetKey | null, fn: (c: StepCtx) => Promise<T>): Promise<T> {
+    const hit = await readJson(paths.file(file), schema);
+    const c = ctx(name);
+    if (hit !== undefined) {
+      c.step.set({ decision: "resumed" });
+      c.step.end();
+      return hit;
+    }
+    if (budget) clock.startStep(budget);
+    const out = await fn(c);
+    await writeJson(paths.file(file), schema, out);
+    c.step.end();
+    return out;
+  }
+
+  const brief = await cached("brief.json", Brief, "S0.intake", null, (c) => intake(briefPath, p, c));
+  const dossier = await cached("dossier.json", Dossier, "S1.research", "research", (c) => research(brief, p, c, { assetsDir: join(runDir, "assets") }));
+  const history = await readHistory(slug, historyDir);
+  const styleCounts = await readStyleCounts(historyDir);
+  const angleList = await cached("angles.json", z.array(Angle), "S2.angles", "concepts", (c) => writeAngles(dossier, brief, p, c, config));
+  const provocations = loadProvocations();
+  const pool = await cached("concepts.json", z.array(ScoredConcept), "S3.concepts", "concepts", (c) =>
+    conceptPool(planSlots(count, brief, cards, history, styleCounts, dossier, rng, config.loops.poolMin), angleList, dossier, brief, p, c, { cards, provocations, history, rng, config }),
+  );
+  const selected = await cached("selected.json", z.array(Concept), "S4.select", "concepts", async (c) =>
+    (await selectStep(pool, count, c, { p, brief, dossier, angles: angleList, history, cards, provocations, rng, config })).selected,
+  );
+
+  const barrier = new Barrier<{ boardPath: string }>(selected.length, Math.round(config.budgets.storyboard * 0.5));
+  let check: Promise<{ restyle: number | null; reason: string }> | null = null;
+  const crossCheck = (boards: Map<number, { boardPath: string }>) => {
+    check ??= (async () => {
+      const c = { ...ctx("P1.cross_board"), step: tracer.step("P1.cross_board", { stage: "portfolio" }) };
+      const r = await crossBoardCheck(boards, p, c, config).catch(() => ({ restyle: null, reason: "check failed" }));
+      c.step.end();
+      return r;
+    })();
+    return check;
+  };
+
+  const deps: BranchDeps = { p, config, cards, render, tracer, clock, seed, workDir: paths.work, dev, runRoot: runDir, brief, dossier, barrier, crossCheck, finish: o.finish };
+  const results = await Promise.all(selected.map((concept, i) => runBranch(i + 1, concept, deps)));
+
+  const rc = { ...ctx("P2.rank"), step: tracer.step("P2.rank", { stage: "portfolio" }) };
+  const ranked = await rank(results, p, rc, paths.work);
+  rc.step.end();
+  return deliver(ranked.ordered, ranked.topPick, { runDir, runId, briefSlug: slug, tracer, concepts: selected, historyDir });
+}
+
+export async function readRunMeta(runDir: string) {
+  return existsSync(join(runDir, "run.json")) ? RunMeta.parse(JSON.parse(await readFile(join(runDir, "run.json"), "utf8"))) : undefined;
+}

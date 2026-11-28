@@ -1,0 +1,153 @@
+/** One video, end to end (spec §5 branches): script → storyboard → P1 → animatic → production → edit → review. */
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { Config } from "../config";
+import type { Barrier } from "../core/barrier";
+import type { RunClock } from "../core/clock";
+import { readJson, writeJson } from "../core/runfs";
+import type { Tracer } from "../core/trace";
+import { type Brief, type BranchResult, BranchResult as BranchResultSchema, type Concept, type Dossier, Script, type Timeline } from "../core/types";
+import type { Providers, StepCtx } from "../providers/types";
+import { writeScript } from "../steps/b1-script";
+import { storyboard, StoryboardResult } from "../steps/b2-storyboard";
+import { animatic, brandLogo } from "../steps/b3-animatic";
+import { restyle } from "../steps/p1-diversity";
+import type { Cards } from "../steps/s3-concepts";
+import { buildTimeline } from "../timeline/build";
+import type { Renderer } from "./render";
+
+export type BranchDeps = {
+  p: Providers;
+  config: Config;
+  cards: Cards;
+  render: Renderer;
+  tracer: Tracer;
+  clock: RunClock;
+  seed: number;
+  workDir: string;
+  dev: boolean;
+  runRoot: string;
+  brief: Brief;
+  dossier: Dossier;
+  barrier: Barrier<{ boardPath: string }>;
+  crossCheck: (boards: Map<number, { boardPath: string }>) => Promise<{ restyle: number | null; reason: string }>;
+  /** Production + edit + review (Tasks 10–11). Returns the final path, its score and fallbacks used. */
+  finish?: (a: FinishArgs) => Promise<{ finalPath: string; score: number; result: BranchResult["result"]; usedFallbacks: string[] }>;
+};
+
+export type FinishArgs = { n: number; script: Script; sb: StoryboardResult; dir: string; ctx: (name: string) => StepCtx; animaticPath: string; deps: BranchDeps };
+
+export async function runBranch(n: number, concept: Concept, deps: BranchDeps): Promise<BranchResult> {
+  const dir = join(deps.runRoot, "branches", `${n}-${concept.tags.style}`);
+  const done = await readJson(join(dir, "result.json"), BranchResultSchema);
+  if (done) {
+    deps.barrier.withdraw();
+    return done;
+  }
+  await mkdir(dir, { recursive: true });
+  const clock = deps.clock.fork();
+  const ctx = (name: string): StepCtx => ({ step: deps.tracer.step(name, { stage: "branch", branch: n }), clock, seed: deps.seed + n, workDir: deps.workDir, dev: deps.dev });
+  let arrived = false;
+  try {
+    await writeJson(join(dir, "concept.json"), (await import("../core/types")).Concept, concept);
+
+    clock.startStep("script");
+    let script =
+      (await readJson(join(dir, "script.json"), Script)) ??
+      (await (async () => {
+        const c = ctx("B1.script");
+        const s = (await writeScript(concept, deps.dossier, deps.brief, deps.p, c, { config: deps.config, cards: deps.cards })).script;
+        c.step.end();
+        await writeJson(join(dir, "script.json"), Script, s);
+        return s;
+      })());
+
+    clock.startStep("storyboard");
+    const board = async (s: Script, name: string) => {
+      const c = ctx(name);
+      const r = await storyboard(s, deps.dossier, deps.p, c, { config: deps.config, cards: deps.cards, render: deps.render, branchDir: dir, styleId: concept.tags.style });
+      c.step.end();
+      await writeJson(join(dir, "storyboard.json"), StoryboardResult, r);
+      return r;
+    };
+    let sb = (await readJson(join(dir, "storyboard.json"), StoryboardResult)) ?? (await board(script, "B2.storyboard"));
+
+    arrived = true;
+    const boards = await deps.barrier.arrive(n, { boardPath: sb.boardPath });
+    const verdict = await deps.crossCheck(boards).catch(() => ({ restyle: null, reason: "" }));
+    if (verdict.restyle === n && !clock.shouldFallback("storyboard")) {
+      const c = ctx("P1.restyle");
+      script = await restyle(script, verdict.reason, deps.p, c);
+      c.step.set({ decision: "restyled after cross-board check" });
+      c.step.end();
+      await writeJson(join(dir, "script.json"), Script, script);
+      sb = await board(script, "B2.storyboard.restyled");
+    }
+
+    clock.startStep("animatic");
+    const a = ctx("B3.animatic");
+    const animaticPath = await animatic(sb, deps.dossier, deps.config, deps.render, join(dir, "animatic.mp4"));
+    a.step.set({ outputs: { animaticPath } });
+    a.step.end();
+
+    const fin = deps.finish
+      ? await deps.finish({ n, script: sb.script, sb, dir, ctx, animaticPath, deps })
+      : await stillsFinal(sb, dir, deps, ctx);
+    const result: BranchResult = {
+      branch: n,
+      conceptId: concept.id,
+      slug: concept.tags.style,
+      idea: concept.idea,
+      format: concept.tags.format,
+      style: concept.tags.style,
+      finalPath: fin.finalPath,
+      animaticPath,
+      storyboardPath: sb.boardPath,
+      score: fin.score,
+      result: fin.result,
+      usedFallbacks: [...(sb.switched.length ? [`switched:${sb.switched.join(",")}`] : []), ...fin.usedFallbacks],
+    };
+    await writeJson(join(dir, "result.json"), BranchResultSchema, result);
+    return result;
+  } catch (err) {
+    if (!arrived) deps.barrier.withdraw();
+    return emergency(n, concept, dir, deps, ctx, err);
+  }
+}
+
+/** Milestone default (before production exists): the animatic's timeline at full resolution. */
+async function stillsFinal(sb: StoryboardResult, dir: string, deps: BranchDeps, ctx: (n: string) => StepCtx) {
+  const c = ctx("B5.edit.stills");
+  const t = buildTimeline(sb.script, { frames: sb.frames }, { logoUrl: brandLogo(deps.dossier) }, deps.config);
+  const finalPath = await deps.render.renderTimeline(t, join(dir, "final.mp4"));
+  c.step.set({ decision: "stills final (no production)" });
+  c.step.end();
+  return { finalPath, score: sb.boardScore, result: null, usedFallbacks: ["stills_only"] };
+}
+
+/** Last resort so a run always delivers N videos: the concept's hook as kinetic type plus the end card. */
+async function emergency(n: number, concept: Concept, dir: string, deps: BranchDeps, ctx: (n: string) => StepCtx, err: unknown): Promise<BranchResult> {
+  const c = ctx("branch.emergency");
+  c.step.set({ decision: `emergency: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500) });
+  const words = concept.hook.split(/\s+/);
+  const lines = [words.slice(0, 4).join(" "), words.slice(4, 8).join(" ")].filter(Boolean);
+  const pal = deps.dossier.brand.palette;
+  const t: Timeline = {
+    aspect: deps.cards.formats[concept.tags.format].aspect,
+    fps: 30,
+    fontFamily: "Inter",
+    palette: { bg: pal[1] ?? "#111111", fg: pal[2] ?? "#f5f0e6", accent: pal[0] ?? "#ff5a1f" },
+    shots: [{ id: "e1", durationSec: 4, kind: "code", code: { component: "kinetic_type", props: { lines } } }],
+    endCard: { line: deps.brief.name, durationSec: deps.config.render.endCardSec },
+  };
+  await mkdir(dir, { recursive: true });
+  const finalPath = await deps.render.renderTimeline(t, join(dir, "final.mp4"));
+  c.step.end();
+  const result: BranchResult = {
+    branch: n, conceptId: concept.id, slug: concept.tags.style, idea: concept.idea, format: concept.tags.format, style: concept.tags.style,
+    finalPath, score: 0, result: null, usedFallbacks: ["emergency"],
+  };
+  await writeJson(join(dir, "result.json"), BranchResultSchema, result).catch(() => undefined);
+  return result;
+}
+

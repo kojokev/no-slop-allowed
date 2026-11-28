@@ -1,0 +1,114 @@
+import { describe, expect, test, vi } from "vitest";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { deepMerge, loadConfig, type Config } from "../../src/config";
+import { runBrief } from "../../src/pipeline/run";
+import { fakeProviders, fixtureMedia } from "../fakes";
+
+const STYLES_BY_SLOT = ["kinetic_type", "ugc", "cinematic", "illustrated_2d", "stylised_3d", "documentary", "product_studio", "ui_led"];
+
+function handlers() {
+  const judge = (keys: string[], score = 5) => ({ scores: Object.fromEntries(keys.map((k) => [k, { score, reason: "" }])), hardFails: [], fixes: [] });
+  return {
+    product_brand: () => ({
+      product: { what: "A pocket sampler", features: ["pads", "mic", "speaker", "battery", "fx"], numbers: ["16mm"], distinctive: ["calculator body"] },
+      brand: { palette: ["#ff5a1f", "#111111", "#f5f0e6"], fonts: ["Space Grotesk"], tone: ["playful"], copySamples: ["make a beat"] },
+    }),
+    audience_voices: () => ({ audience: { who: "producers", moments: ["bus"] }, voices: [1, 2, 3].map((i) => ({ quote: `q${i}`, source: "https://x" })), categoryCliches: ["neon"] }),
+    angles_draft: () => ({ angles: [1, 2, 3, 4, 5].map((i) => ({ id: `a${i}`, truth: `t${i}`, audience: "x", emotion: "y", evidence: "z" })) }),
+    angles_judge: () => ({ judgments: [1, 2, 3, 4, 5].map((i) => ({ angleId: `a${i}`, ...judge(["specificity", "truth", "resonance"]) })) }),
+    concepts_draft: (r: { user: string }) => ({
+      concepts: (r.user.match(/SLOT \d+/g) ?? []).map((_, i) => ({
+        idea: `idea ${i} ${Math.random()}`, hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [],
+        tags: { angle: `a${(i % 3) + 1}`, structure: (["demo", "list", "montage"] as const)[i % 3], tone: "playful", audio: "vo_led", modality: "hybrid" },
+      })),
+    }),
+    concepts_panel: (r: { user: string }) => ({
+      judgments: [...r.user.matchAll(/^(c\d+) \[/gm)].map((m) => ({ conceptId: m[1], ...judge(["hook", "specificity", "surprise", "format_fit", "makeability"], 4) })),
+    }),
+    same_idea: () => ({ pairs: [] }),
+    sharpen: () => ({ idea: "sharp idea", hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [] }),
+    script_draft: () => ({
+      beats: [{ label: "hook", text: "x" }], vo: "Pocket Sampler makes beats.",
+      music: { mood: "lofi", bpm: 90, lengthSec: 16 },
+      styleRules: { palette: { bg: "#111111", fg: "#f5f0e6", accent: "#ff5a1f" }, lighting: "l", lens: "l", texture: "t", typeTreatment: "t" },
+      fontFamily: "Inter",
+      shots: [
+        { id: "s1", durationSec: 3, see: "pads", camera: "push in", method: "ai_video", showsProduct: true, transition: "cut" },
+        { id: "s2", durationSec: 3, see: "bus", camera: "pan left", method: "ai_video", showsProduct: false, transition: "cut" },
+        { id: "s3", durationSec: 3, see: "type", camera: "static", method: "code_scene", showsProduct: false, transition: "cut", codeScene: { component: "kinetic_type", props: { lines: ["Pocket", "Sampler"] } } },
+        { id: "s4", durationSec: 2.5, see: "hands", camera: "static", method: "ai_video", showsProduct: false, transition: "cut" },
+        { id: "s5", durationSec: 1.5, see: "end", camera: "static", method: "ai_video", showsProduct: false, transition: "cut" },
+      ],
+      altHookShotId: "s2",
+      endCard: { line: "Pocket Sampler" },
+    }),
+    script_judge: () => judge(["hook", "one_message", "shot_economy", "concept_match", "brand_presence", "copy"]),
+    script_revise: () => { throw new Error("should not revise"); },
+    frame_judge: (r: { images?: unknown[] }) => ({ candidates: (r.images ?? []).map((_, i) => ({ index: i, ...judge(["shot_match", "product_fidelity", "artifact_free", "on_style"]) })) }),
+    board_judge: () => ({ ...judge(["consistency", "variety", "story"]), failingShots: [] }),
+    cross_board: () => ({ mostAlike: [1, 2], similarity: 2, reason: "different" }),
+    rank_pick: () => ({ topPick: 2, reason: "stronger hook" }),
+  };
+}
+
+const render = {
+  renderTimeline: vi.fn(async (_t: unknown, out: string) => {
+    mkdirSync(dirname(out), { recursive: true });
+    copyFileSync(fixtureMedia().mp4, out);
+    return out;
+  }),
+  renderFrame: vi.fn(async (_t: unknown, _f: number, out: string) => {
+    mkdirSync(dirname(out), { recursive: true });
+    copyFileSync(fixtureMedia().png, out);
+    return out;
+  }),
+};
+
+function opts(over: Partial<Parameters<typeof runBrief>[1]> = {}, config: Config = loadConfig({ profile: "dev" })) {
+  const outputs = mkdtempSync(join(tmpdir(), "out-"));
+  const p = fakeProviders(handlers() as never);
+  return { p, o: { count: 2, seed: 7, dev: true, outputsDir: outputs, historyDir: join(outputs, ".history"), providers: p, render, config, ...over } };
+}
+
+describe("runBrief", () => {
+  test("produces N ranked videos and a trace in the README's shape", async () => {
+    const { o } = opts();
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    expect(summary.videos).toHaveLength(2);
+    for (const v of summary.videos) expect(existsSync(v.path)).toBe(true);
+    const runDir = dirname(dirname(summary.videos[0].path));
+    const trace = JSON.parse(readFileSync(join(runDir, "traces.json"), "utf8"));
+    expect(trace.output_videos).toHaveLength(2);
+    expect(trace.output_video).toBe(summary.videos.find((v) => v.top_pick)?.path);
+    expect(summary.videos[0].top_pick).toBe(true);
+    expect(summary.videos[0].branch).toBe(2);
+    const branches = new Set(trace.steps.filter((s: { stage: string }) => s.stage === "branch").map((s: { branch: number }) => s.branch));
+    expect([...branches].sort()).toEqual([1, 2]);
+    expect(new Set(summary.videos.map((v) => v.style)).size).toBe(2);
+  });
+
+  test("with 1ms budgets the run still delivers N videos via fallbacks", async () => {
+    const base = loadConfig({ profile: "dev" });
+    const tiny = deepMerge(base as never, { budgets: Object.fromEntries(Object.keys(base.budgets).map((k) => [k, 1])), run: { targetMs: 1, hardCapMs: 1 } }) as Config;
+    const { o } = opts({}, tiny);
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    expect(summary.videos).toHaveLength(2);
+    const runDir = dirname(dirname(summary.videos[0].path));
+    const trace = JSON.parse(readFileSync(join(runDir, "traces.json"), "utf8"));
+    expect(trace.steps.some((s: { decision?: string }) => s.decision?.startsWith("fallback:clock"))).toBe(true);
+  });
+
+  test("resume skips the shared steps that already validate", async () => {
+    const { o } = opts();
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    const runDir = dirname(dirname(summary.videos[0].path));
+    const p2 = fakeProviders(handlers() as never);
+    await runBrief("tests/fixtures/brief-nourl.md", { ...o, providers: p2, resume: runDir });
+    const shared = ["product_brand", "audience_voices", "angles_draft", "concepts_draft", "concepts_panel", "same_idea", "sharpen"];
+    expect(p2.calls.json.filter((n) => shared.includes(n))).toEqual([]);
+  });
+});
+
+void STYLES_BY_SLOT;
