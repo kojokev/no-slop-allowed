@@ -65,6 +65,8 @@ export const ConfigSchema = z.object({
     reviewEditPasses: z.number().int().min(0),
     secondCut: z.boolean(),
     treatment: z.boolean(),
+    /** "combined": one call where all three personas judge (fewer calls under the account limit); "separate": one call each. */
+    panelMode: z.enum(["combined", "separate"]),
     multiShot: z.boolean(),
     clipGroupMaxSec: z.number().int().min(3),
     clipGroupMaxShots: z.number().int().min(1),

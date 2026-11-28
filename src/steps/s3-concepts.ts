@@ -64,6 +64,7 @@ export function planSlots(
 const Draft = Concept.omit({ id: true, provocations: true }).extend({ tags: ConceptTags.partial().extend({ angle: z.string() }) });
 const Drafts = z.object({ concepts: z.array(Draft) });
 const Panel = z.object({ judgments: z.array(judgmentFor("concept").extend({ conceptId: z.string() })) });
+const CombinedPanel = z.object({ panels: z.array(Panel.extend({ persona: z.enum(["strategist", "editor", "art_director"]) })) });
 
 /** Used when concept generation fails twice for a group: a plain concept built from the slot and an angle. */
 function fallbackConcept(slot: Slot, angle: Angle | undefined, d: Dossier): z.infer<typeof Draft> {
@@ -132,14 +133,29 @@ export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b:
   );
 
   const rubric = rubricText("concept");
-  const panels = await Promise.all(
-    PERSONAS.map((persona) =>
-      p.llm
-        .json({ system: persona.system, user: panelUser(concepts, rubric, dossierText), schema: Panel, schemaName: "concepts_panel", role: "judge" }, ctx)
-        .then((r) => ({ persona: persona.id, byId: new Map(r.judgments.map((j) => [j.conceptId, j])) }))
-        .catch(() => null),
-    ),
-  );
+  const panels =
+    o.config.loops.panelMode === "combined"
+      ? await p.llm
+          .json(
+            {
+              system: `You are a panel of three judges, each scoring independently from their own point of view:\n${PERSONAS.map((x) => `- ${x.id}: ${x.system}`).join("\n")}`,
+              user: `${panelUser(concepts, rubric, dossierText)}\n\nReturn one panel per judge (strategist, editor, art_director), each with one judgment per concept id. Judges may disagree.`,
+              schema: CombinedPanel,
+              schemaName: "concepts_panel_combined",
+              role: "judge",
+            },
+            ctx,
+          )
+          .then((r) => r.panels.map((panel) => ({ persona: panel.persona, byId: new Map(panel.judgments.map((j) => [j.conceptId, j])) })))
+          .catch(() => [] as { persona: string; byId: Map<string, z.infer<typeof Panel>["judgments"][number]> }[])
+      : await Promise.all(
+          PERSONAS.map((persona) =>
+            p.llm
+              .json({ system: persona.system, user: panelUser(concepts, rubric, dossierText), schema: Panel, schemaName: "concepts_panel", role: "judge" }, ctx)
+              .then((r) => ({ persona: persona.id, byId: new Map(r.judgments.map((j) => [j.conceptId, j])) }))
+              .catch(() => null),
+          ),
+        );
   const valid = panels.filter((x): x is NonNullable<typeof x> => !!x);
 
   const scored = concepts.map((c) => {

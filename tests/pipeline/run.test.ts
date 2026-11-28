@@ -27,6 +27,12 @@ function handlers() {
     concepts_panel: (r: { user: string }) => ({
       judgments: [...r.user.matchAll(/^(c\d+) \[/gm)].map((m) => ({ conceptId: m[1], ...judge(["hook", "specificity", "surprise", "format_fit", "makeability"], 4) })),
     }),
+    concepts_panel_combined: (r: { user: string }) => ({
+      panels: ["strategist", "editor", "art_director"].map((persona) => ({
+        persona,
+        judgments: [...r.user.matchAll(/^(c\d+) \[/gm)].map((m) => ({ conceptId: m[1], ...judge(["hook", "specificity", "surprise", "format_fit", "makeability"], 4) })),
+      })),
+    }),
     same_idea: () => ({ pairs: [] }),
     sharpen: () => ({ idea: "sharp idea", hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [] }),
     script_draft: () => ({

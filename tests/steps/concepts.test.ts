@@ -99,7 +99,7 @@ describe("conceptPool", () => {
       },
     });
     const pool = await conceptPool(slots, [{ id: "a1", truth: "t", audience: "x", emotion: "y", evidence: "z" }], dossier(), brief(), p, testCtx(), {
-      cards, provocations: loadProvocations(), history: [], rng: makeRng(1), config: loadConfig(),
+      cards, provocations: loadProvocations(), history: [], rng: makeRng(1), config: { ...loadConfig(), loops: { ...loadConfig().loops, panelMode: "separate" as const } },
     });
     expect(pool).toHaveLength(2);
     expect(pool[0].tags.format).toBe("tiktok");
@@ -134,7 +134,7 @@ describe("panel hard fails need a majority", () => {
       },
     });
     const pool = await conceptPool(slots, [{ id: "a1", truth: "t", audience: "x", emotion: "y", evidence: "z" }], dossier(), brief(), p, testCtx(), {
-      cards, provocations: loadProvocations(), history: [], rng: makeRng(1), config: loadConfig(),
+      cards, provocations: loadProvocations(), history: [], rng: makeRng(1), config: { ...loadConfig(), loops: { ...loadConfig().loops, panelMode: "separate" as const } },
     });
     expect(pool[0].hardFails).toEqual(["logo_swap"]);
   });
@@ -167,5 +167,33 @@ describe("shared-step resilience", () => {
     expect(pool).toHaveLength(2);
     expect(pool.map((c) => c.tags.style)).toEqual(["ugc", "kinetic_type"]);
     expect(pool[0].hardFails).toEqual([]);
+  });
+});
+
+describe("combined panel (config loops.panelMode)", () => {
+  test("combined mode scores all three personas in one call, with the same averaging and majority rule", async () => {
+    const slots = [{ format: "tiktok" as const, style: "ugc" as const }, { format: "linkedin" as const, style: "kinetic_type" as const }];
+    const crit = ["hook", "specificity", "surprise", "format_fit", "makeability"];
+    const p = fakeProviders({
+      concepts_draft: (r) => ({ concepts: (r.user.match(/SLOT \d+/g) ?? []).map((_, i) => ({ idea: `i${i}`, hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [], tags: { angle: "a1" } })) }),
+      concepts_panel_combined: () => ({
+        panels: ["strategist", "editor", "art_director"].map((persona, k) => ({
+          persona,
+          judgments: ["c1", "c2"].map((conceptId) => ({
+            conceptId,
+            scores: Object.fromEntries(crit.map((c) => [c, { score: 3 + k, reason: "" }])),
+            hardFails: conceptId === "c2" && k > 0 ? ["logo_swap"] : [],
+            fixes: [],
+          })),
+        })),
+      }),
+    });
+    const base = loadConfig();
+    const pool = await conceptPool(slots, [{ id: "a1", truth: "t", audience: "x", emotion: "y", evidence: "z" }], dossier(), brief(), p, testCtx(), {
+      cards, provocations: loadProvocations(), history: [], rng: makeRng(1), config: { ...base, loops: { ...base.loops, panelMode: "combined" } },
+    });
+    expect(p.calls.json.filter((n) => n.startsWith("concepts_panel"))).toEqual(["concepts_panel_combined"]);
+    expect(pool[0].quality).toBeCloseTo(4, 5);
+    expect(pool[1].hardFails).toEqual(["logo_swap"]);
   });
 });
