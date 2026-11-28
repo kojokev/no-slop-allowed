@@ -60,12 +60,12 @@ The list lives in config so it can be edited. S3 concepts carry the emotion forw
 
 - **Different model:** the judge must be a different model from the one that drafted the angles. The config already has a separate `models.llm.judge`, so keep it different from `main`.
 - **Scores and pairs:** keep the current rubric scores (specificity, truth, resonance). Also run a **pairwise** pass: for the top 6 by score, compare them in pairs ("which of these two would make the better film, and why") and rank by wins.
-- **Cliché hard fail:** if an angle is one of the dossier's `categoryCliches` in disguise, it's a hard fail and can't be kept. The judge names the cliché it matched.
+- **Clichés are flagged, not banned:** if an angle uses one of the dossier's `categoryCliches`, the judge names the cliché it matched. A cliché can stay when it really drives the angle's emotion; the judge says how in one line. If it's there only because it's the obvious choice, the angle fails and can't be kept.
 - **No repeats in what's kept:** after ranking, keep the best 3–5 angles, but reject any whose truth is the same as an angle already kept, even if it's worded differently. Each kept angle should also be a different type where possible.
 
-**Accept when:** on the Nike brief, the kept angles are of at least 3 different types, none repeats another's truth, and the trace shows the pairwise ranking and any cliché fails.
+**Accept when:** on the Nike brief, the kept angles are of at least 3 different types, none repeats another's truth, and the trace shows the pairwise ranking and every cliché flag with the judge's keep-or-fail reason.
 
 ## 6. Config and trace
 
 - New config values: `loops.anglesGenerated: 10`, `loops.researchRedoRounds: 2`, `angles.types`, `angles.emotions`, `angles.pairwiseTop: 6`, and the minimums table in section 2.
-- Trace entries for S1 show the focus choice, the slot check after each round and any redo prompts. Trace entries for S2 show each angle's type and emotion, the rubric scores, the pairwise wins, the cliché fails and the repeat rejections.
+- Trace entries for S1 show the focus choice, the slot check after each round and any redo prompts. Trace entries for S2 show each angle's type and emotion, the rubric scores, the pairwise wins, the cliché flags with their keep-or-fail reasons, and the repeat rejections.
