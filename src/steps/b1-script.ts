@@ -21,10 +21,24 @@ const CodeSceneDraft = z.object({
   highlight: z.number().int().optional(),
   align: z.enum(["left", "center"]).optional(),
 });
-const ShotDraft = Shot.omit({ codeScene: true }).extend({ codeScene: CodeSceneDraft.optional() });
-const Draft = Script.omit({ conceptId: true, format: true, aspect: true, durationSec: true, shots: true }).extend({
+/** Every shot row field is required from the model (empty strings are caught by the mechanical check). */
+const ShotDraft = Shot.omit({ codeScene: true }).extend({
+  codeScene: CodeSceneDraft.optional(),
+  framing: z.string(),
+  blocking: z.string(),
+  acting: z.string(),
+  background: z.string(),
+  focus: z.string(),
+  light: z.string(),
+  worldMovement: z.string(),
+  sfx: z.string(),
+  locationId: z.string(),
+});
+const Draft = Script.omit({ conceptId: true, format: true, aspect: true, durationSec: true, shots: true, cameraRule: true, fixedPositions: true }).extend({
   fontFamily: z.enum(FONT_FAMILIES),
   shots: z.array(ShotDraft),
+  cameraRule: z.string(),
+  fixedPositions: z.string(),
 });
 type Draft = z.infer<typeof Draft>;
 

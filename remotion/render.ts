@@ -18,7 +18,7 @@ export function setRenderLimit(n: number): void {
 
 /** One webpack bundle per process; every render reuses it (media are https URLs, so no per-run public dir). */
 export function bundleOnce(): Promise<string> {
-  serveUrl ??= bundle({ entryPoint: resolve(ENTRY), onProgress: () => undefined });
+  serveUrl ??= bundle({ entryPoint: resolve(ENTRY), publicDir: join(dirname(fileURLToPath(import.meta.url)), "public"), onProgress: () => undefined });
   return serveUrl;
 }
 

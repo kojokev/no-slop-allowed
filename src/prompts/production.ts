@@ -1,10 +1,17 @@
-import type { Dossier, Script, Shot } from "../core/types";
+import { rulesFor } from "../cards/rules";
+import type { Dossier, Script, Shot, StyleId } from "../core/types";
+import { rowLines } from "./storyboard";
 
-/** Image-to-video prompt: the motion only (the first frame already sets the look); never text. */
-export function clipPrompt(shot: Shot, s: Script, fixes: string[] = []): string {
+/** Image-to-video prompt: the shot row plus the style's rules block (spec §4.3); never text, never music. */
+export function clipPrompt(shot: Shot, s: Script, fixes: string[] = [], style?: StyleId): string {
+  const rules = style ? rulesFor(style) : [];
   return [
+    rules[0] ?? "",
     `${shot.see}.`,
     `Camera: ${shot.camera}.`,
+    ...rowLines(shot, s),
+    shot.worldMovement ? `WORLD MOVEMENT: ${shot.worldMovement}.` : "",
+    ...rules.slice(1),
     `Keep the scene, subject, lighting (${s.styleRules.lighting}) and colours of the first frame; natural, physically plausible motion; one simple action.`,
     shot.showsProduct ? "The product keeps its exact shape, buttons and colours throughout; do not morph it." : "",
     fixes.length ? `Avoid: ${fixes.join("; ")}.` : "",

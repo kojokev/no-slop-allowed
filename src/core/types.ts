@@ -152,8 +152,19 @@ export const Shot = z.object({
   sound: z.string().optional(),
   codeScene: CodeScene.optional(),
   assetRef: z.string().optional(),
+  // Shot row fields (B1–B6 spec §2.4). Required for ai_video shots by the mechanical check.
+  framing: z.string().optional(),
+  blocking: z.string().optional(),
+  acting: z.string().optional(),
+  background: z.string().optional(),
+  focus: z.string().optional(),
+  light: z.string().optional(),
+  worldMovement: z.string().optional(),
+  sfx: z.string().optional(),
+  locationId: z.string().optional(),
 });
 export type Shot = z.infer<typeof Shot>;
+export const ROW_FIELDS = ["framing", "blocking", "acting", "background", "focus", "light", "worldMovement", "sfx", "locationId"] as const;
 
 export const Script = z.object({
   conceptId: z.string(),
@@ -168,6 +179,10 @@ export const Script = z.object({
   shots: z.array(Shot),
   altHookShotId: z.string(),
   endCard: z.object({ line: z.string(), cta: z.string().optional() }),
+  /** One line that holds for the whole film, e.g. "window always frame-left" (180° rule). */
+  cameraRule: z.string().optional(),
+  /** Where people and the product sit, and in what pose, so it stays the same across shots. */
+  fixedPositions: z.string().optional(),
 });
 export type Script = z.infer<typeof Script>;
 

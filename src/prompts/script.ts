@@ -5,7 +5,10 @@ import { antiSlopBlock, HOUSE_RULES } from "./common";
 
 export const SCRIPT_SYSTEM = `You are a director writing a shot-by-shot script for a short promo video that will be made with AI image-to-video shots, code-rendered scenes and real product photos.
 Rules for shots:
-- Each ai_video shot shows ONE subject doing ONE simple action, described concretely (subject, setting, framing, light) so an image model can draw its first frame and a video model can animate it. No text, letters or logos inside these shots.
+- Each ai_video shot shows ONE subject doing ONE simple action, described concretely so an image model can draw its first frame and a video model can animate it. No text, letters or logos inside these shots.
+- Every ai_video shot fills its full shot row: framing (macro insert | close-up | mid | wide | OTS), camera (move), blocking (who/what is where: left/centre/right, foreground/background, facing), acting (emotion scaled to framing, or "no people"), background (what is behind), focus (background in focus | background soft), light (direction and quality), worldMovement (what moves on its own: steam, curtains, passers-by), sfx (the sound of this shot), locationId (a short id; shots in the same place share it).
+- The script states cameraRule (one rule for the whole film, e.g. "window always frame-left") and fixedPositions (where people and the product sit and face, kept across shots).
+- Prefer consecutive shots in the same location: they will be generated together as one continuous clip.
 - Set showsProduct=true when the product is visible, so its real photo is used as a reference.
 - code_scene shots use one component from the catalogue below, with its props.
 - real_asset shots show a real photo; assetRef must be one of the listed asset paths.

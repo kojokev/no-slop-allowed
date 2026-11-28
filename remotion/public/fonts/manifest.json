@@ -1,0 +1,126 @@
+{
+  "Inter": [
+    {
+      "weight": "400",
+      "file": "fonts/Inter-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/Inter-700.woff2"
+    },
+    {
+      "weight": "900",
+      "file": "fonts/Inter-900.woff2"
+    }
+  ],
+  "Space Grotesk": [
+    {
+      "weight": "400",
+      "file": "fonts/SpaceGrotesk-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/SpaceGrotesk-700.woff2"
+    }
+  ],
+  "DM Serif Display": [
+    {
+      "weight": "400",
+      "file": "fonts/DMSerifDisplay-400.woff2"
+    }
+  ],
+  "Archivo Black": [
+    {
+      "weight": "400",
+      "file": "fonts/ArchivoBlack-400.woff2"
+    }
+  ],
+  "IBM Plex Mono": [
+    {
+      "weight": "400",
+      "file": "fonts/IBMPlexMono-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/IBMPlexMono-700.woff2"
+    }
+  ],
+  "Playfair Display": [
+    {
+      "weight": "400",
+      "file": "fonts/PlayfairDisplay-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/PlayfairDisplay-700.woff2"
+    },
+    {
+      "weight": "900",
+      "file": "fonts/PlayfairDisplay-900.woff2"
+    }
+  ],
+  "Bebas Neue": [
+    {
+      "weight": "400",
+      "file": "fonts/BebasNeue-400.woff2"
+    }
+  ],
+  "Syne": [
+    {
+      "weight": "400",
+      "file": "fonts/Syne-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/Syne-700.woff2"
+    },
+    {
+      "weight": "800",
+      "file": "fonts/Syne-800.woff2"
+    }
+  ],
+  "Fraunces": [
+    {
+      "weight": "400",
+      "file": "fonts/Fraunces-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/Fraunces-700.woff2"
+    },
+    {
+      "weight": "900",
+      "file": "fonts/Fraunces-900.woff2"
+    }
+  ],
+  "Work Sans": [
+    {
+      "weight": "400",
+      "file": "fonts/WorkSans-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/WorkSans-700.woff2"
+    },
+    {
+      "weight": "900",
+      "file": "fonts/WorkSans-900.woff2"
+    }
+  ],
+  "JetBrains Mono": [
+    {
+      "weight": "400",
+      "file": "fonts/JetBrainsMono-400.woff2"
+    },
+    {
+      "weight": "700",
+      "file": "fonts/JetBrainsMono-700.woff2"
+    }
+  ],
+  "Instrument Serif": [
+    {
+      "weight": "400",
+      "file": "fonts/InstrumentSerif-400.woff2"
+    }
+  ]
+}

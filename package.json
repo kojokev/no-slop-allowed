@@ -17,6 +17,7 @@
   "dependencies": {
     "@fal-ai/client": "^1.11.0",
     "@remotion/bundler": "^4.0.547",
+    "@remotion/fonts": "^4.0.547",
     "@remotion/google-fonts": "^4.0.547",
     "@remotion/renderer": "^4.0.547",
     "cheerio": "^1.2.0",

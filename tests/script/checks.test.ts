@@ -5,8 +5,10 @@ import { checkScript } from "../../src/script/checks";
 import { dossier } from "../helpers/dossier";
 
 const card = loadFormatCards().tiktok;
+const fullRow = { framing: "mid", blocking: "subject centre", acting: "natural", background: "studio wall", focus: "background soft", light: "soft key", worldMovement: "dust drifts", sfx: "room tone", locationId: "studio" };
+const blankRow = { framing: "", blocking: "", acting: "", background: "", focus: "", light: "", worldMovement: "", sfx: "", locationId: "" };
 const shot = (id: string, durationSec: number, extra: Partial<Script["shots"][number]> = {}) => ({
-  id, durationSec, see: "x", camera: "static", method: "ai_video" as const, showsProduct: false, transition: "cut", ...extra,
+  id, durationSec, see: "x", camera: "static", method: "ai_video" as const, showsProduct: false, transition: "cut", ...fullRow, ...extra,
 });
 const script = (over: Partial<Script> = {}): Script => ({
   conceptId: "c1", format: "tiktok", aspect: "9:16", durationSec: 15,
@@ -17,6 +19,8 @@ const script = (over: Partial<Script> = {}): Script => ({
   shots: [shot("s1", 2), shot("s2", 3), shot("s3", 3), shot("s4", 2.5), shot("s5", 2.5)],
   altHookShotId: "s2",
   endCard: { line: "EP-133 K.O. II", cta: "teenage.engineering" },
+  cameraRule: "window frame-left",
+  fixedPositions: "device centre",
   ...over,
 });
 const opts = { endCardSec: 2 };
@@ -75,5 +79,26 @@ describe("repairScript", () => {
     expect(checkScript(bad, card, dossier(), "EP-133 K.O. II", opts).length).toBeGreaterThan(3);
     const fixed = repairScript(bad, card, dossier(), "EP-133 K.O. II", opts);
     expect(checkScript(fixed, card, dossier(), "EP-133 K.O. II", opts)).toEqual([]);
+  });
+});
+
+describe("shot rows (spec §2.4)", () => {
+  const row = { framing: "close-up", blocking: "product centre, foreground", acting: "still hands", background: "window", focus: "background soft", light: "rim light from back-left", worldMovement: "steam drifts", sfx: "click", locationId: "desk" };
+  test("an ai_video shot with an empty row field fails the check, naming the fields", () => {
+    const s = script({ shots: [shot("s1", 2.6, { ...row, background: "" }), shot("s2", 2.6, row), shot("s3", 2.6, row), shot("s4", 2.6, row), shot("s5", 2.6, row)], cameraRule: "window frame-left", fixedPositions: "device centre" });
+    expect(checkScript(s, card, dossier(), "EP-133 K.O. II", opts).join(" ")).toMatch(/shot_rows: s1 missing background/);
+  });
+
+  test("a script without a camera rule or fixed positions fails", () => {
+    const s = script({ shots: [1, 2, 3, 4, 5].map((i) => shot(`s${i}`, 2.6, row)), cameraRule: "" });
+    expect(checkScript(s, card, dossier(), "EP-133 K.O. II", opts).join(" ")).toMatch(/camera_rule/);
+  });
+
+  test("repair fills missing row fields from the style rules", async () => {
+    const { repairScript } = await import("../../src/script/checks");
+    const s = script({ shots: [1, 2, 3, 4, 5].map((i) => shot(`s${i}`, 2.6, blankRow)), cameraRule: "", fixedPositions: "" });
+    const fixed = repairScript(s, card, dossier(), "EP-133 K.O. II", opts);
+    expect(checkScript(fixed, card, dossier(), "EP-133 K.O. II", opts)).toEqual([]);
+    expect(fixed.shots[0].light).toBe(s.styleRules.lighting);
   });
 });

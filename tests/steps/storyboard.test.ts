@@ -47,3 +47,14 @@ describe("storyboard", () => {
     expect(out.switched).toEqual([]);
   });
 });
+
+describe("prompts built from shot rows", () => {
+  test("a still prompt carries blocking, background, focus and light, and never asks for text", async () => {
+    const { stillPrompt } = await import("../../src/prompts/storyboard");
+    const { loadStyleCards } = await import("../../src/cards/load");
+    const shotRow = { ...shot("s1"), framing: "macro insert", blocking: "device centre, foreground, display facing camera", acting: "", background: "kitchen counter", focus: "background soft", light: "rim light from back-left", worldMovement: "steam drifts", sfx: "click", locationId: "kitchen" };
+    const p = stillPrompt(shotRow, { ...script, cameraRule: "window frame-left", fixedPositions: "device centre" }, loadStyleCards().cinematic, dossier());
+    for (const part of ["macro insert", "device centre, foreground", "kitchen counter", "background soft", "rim light from back-left", "window frame-left"]) expect(p).toContain(part);
+    expect(p).toMatch(/no text/i);
+  });
+});

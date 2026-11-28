@@ -1,6 +1,6 @@
 /** Mechanical script checks (spec §7 B1): run before the judge; any problem forces a revision. */
 import type { FormatCard } from "../cards/load";
-import type { Dossier, Script } from "../core/types";
+import { type Dossier, ROW_FIELDS, type Script } from "../core/types";
 
 const GENERIC = new Set(["the", "and", "for", "inc", "ltd", "app", "co"]);
 
@@ -41,6 +41,12 @@ export function checkScript(s: Script, card: FormatCard, d: Dossier, brandName: 
   const text = [s.vo ?? "", ...s.shots.map((x) => x.overlay ?? ""), s.endCard.line, s.endCard.cta ?? ""].join(" ").toLowerCase();
   if (!brandTokens(brandName).some((t) => text.includes(t))) problems.push(`brand: "${brandName}" never appears in voiceover, overlays or end card`);
   if (!s.shots.some((x) => x.id === s.altHookShotId)) problems.push(`altHookShotId: "${s.altHookShotId}" is not a shot id`);
+  for (const shot of s.shots.filter((x) => x.method === "ai_video")) {
+    const missing = ROW_FIELDS.filter((f) => !shot[f]?.trim());
+    if (missing.length) problems.push(`shot_rows: ${shot.id} missing ${missing.join(", ")}`);
+  }
+  if (!s.cameraRule?.trim()) problems.push("camera_rule: the script needs one camera rule that holds for the whole film");
+  if (!s.fixedPositions?.trim()) problems.push("fixed_positions: the script needs fixed positions for people and the product");
   return problems;
 }
 
@@ -88,5 +94,27 @@ export function repairScript(s: Script, card: FormatCard, d: Dossier, brandName:
   const text = [vo ?? "", ...shots.map((x) => x.overlay ?? ""), s.endCard.line, s.endCard.cta ?? ""].join(" ").toLowerCase();
   const endCard = brandTokens(brandName).some((t) => text.includes(t)) ? s.endCard : { ...s.endCard, line: brandName };
   const altHookShotId = shots.some((x) => x.id === s.altHookShotId) ? s.altHookShotId : (shots[1] ?? shots[0]).id;
-  return { ...s, shots, vo, endCard, altHookShotId, durationSec: total };
+  // Empty shot-row fields get conservative defaults from the style rules.
+  const defaults: Record<(typeof ROW_FIELDS)[number], string> = {
+    framing: "mid",
+    blocking: "subject centre frame",
+    acting: "natural, minimal",
+    background: "simple, uncluttered",
+    focus: "background soft",
+    light: s.styleRules.lighting,
+    worldMovement: "subtle ambient movement",
+    sfx: "room tone",
+    locationId: "main",
+  };
+  const rowed = shots.map((x) => (x.method === "ai_video" ? { ...x, ...Object.fromEntries(ROW_FIELDS.map((f) => [f, x[f]?.trim() ? x[f] : defaults[f]])) } : x));
+  return {
+    ...s,
+    shots: rowed,
+    vo,
+    endCard,
+    altHookShotId,
+    durationSec: total,
+    cameraRule: s.cameraRule?.trim() || "keep screen direction consistent; never cross the line",
+    fixedPositions: s.fixedPositions?.trim() || rowed.find((x) => x.blocking)?.blocking || "subject centre frame",
+  };
 }

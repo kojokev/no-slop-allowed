@@ -19,8 +19,10 @@ const draft = (endLine: string) => ({
   music: { mood: "lofi", bpm: 90, lengthSec: 16 },
   styleRules: { palette: { bg: "#111111", fg: "#f5f0e6", accent: "#ff5a1f" }, lighting: "window", lens: "phone", texture: "grain", typeTreatment: "bold" },
   fontFamily: "Space Grotesk",
-  shots: [1, 2, 3, 4, 5].map((i) => ({ id: `s${i}`, durationSec: 2.6, see: "x", camera: "handheld", method: "ai_video", showsProduct: i === 1, transition: "cut" })),
+  shots: [1, 2, 3, 4, 5].map((i) => ({ id: `s${i}`, durationSec: 2.6, see: "x", camera: "handheld", method: "ai_video", showsProduct: i === 1, transition: "cut", framing: "mid", blocking: "subject centre", acting: "natural", background: "wall", focus: "background soft", light: "soft key", worldMovement: "dust", sfx: "room tone", locationId: "room" })),
   altHookShotId: "s2",
+  cameraRule: "window frame-left",
+  fixedPositions: "device centre",
   endCard: { line: endLine },
 });
 
