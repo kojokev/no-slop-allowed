@@ -22,6 +22,11 @@ export function setFalBackoff(ms: number[]): void {
   state.backoffMs = ms;
 }
 
+/** Backoff before retry number `attempt` (0-based); the last entry repeats. */
+export function backoffMs(attempt: number): number {
+  return state.backoffMs[Math.min(attempt, state.backoffMs.length - 1)] ?? 1000;
+}
+
 export function falLimiter() {
   return state.limit;
 }

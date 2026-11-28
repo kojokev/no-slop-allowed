@@ -100,3 +100,17 @@ describe("llm.watchVideo", () => {
     ).rejects.toBeInstanceOf(LlmJsonError);
   });
 });
+
+describe("llm.json concurrency limit", () => {
+  test("waits out repeated 429 concurrency errors and then succeeds", async () => {
+    const limited = () => new Response(JSON.stringify({ detail: "Reached concurrent requests limit of 2" }), { status: 429 });
+    fetchMock
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(limited())
+      .mockResolvedValueOnce(reply('{"a":5}'));
+    const llm = createLlm(loadConfig());
+    expect(await llm.json({ system: "s", user: "u", schema: Schema, schemaName: "t" }, testCtx())).toEqual({ a: 5 });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+});

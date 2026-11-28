@@ -64,6 +64,7 @@ export const ConfigSchema = z.object({
       video: z.string(),
       maxTokens: z.number().int().min(4000),
       webSearchResults: z.number().int().min(1),
+      retries: z.number().int().min(0),
       timeoutMs: Ms,
     }),
     still: z.object({ draft: Role, t2i: Role, redo: Role }),

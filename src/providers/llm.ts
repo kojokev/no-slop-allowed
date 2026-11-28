@@ -3,7 +3,7 @@ import { extname } from "node:path";
 import { z } from "zod";
 import type { Config } from "../config";
 import { createLimiter, type Limiter } from "../core/limit";
-import { falCall, isRetryable, sleep } from "./fal";
+import { backoffMs, falCall, isRetryable, sleep } from "./fal";
 import { type ImageInput, type Llm, LlmJsonError, type LlmJsonRequest, type LlmVideoRequest, type StepCtx } from "./types";
 
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
@@ -38,9 +38,10 @@ type ChatReply = {
   usage?: { cost?: number };
 };
 
-async function postChat(url: string, body: Record<string, unknown>, timeoutMs: number): Promise<ChatReply> {
+/** 429s here are usually the account concurrency limit, so retries are patient (config.models.llm.retries). */
+async function postChat(url: string, body: Record<string, unknown>, timeoutMs: number, retries: number): Promise<ChatReply> {
   let lastErr: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       const res = await fetch(url, {
         method: "POST",
@@ -52,8 +53,8 @@ async function postChat(url: string, body: Record<string, unknown>, timeoutMs: n
       return (await res.json()) as ChatReply;
     } catch (err) {
       lastErr = err;
-      if (!isRetryable(err) || attempt === 2) break;
-      await sleep(attempt === 0 ? 2000 : 8000);
+      if (!isRetryable(err) || attempt === retries) break;
+      await sleep(backoffMs(attempt));
     }
   }
   throw lastErr;
@@ -88,7 +89,7 @@ export function createLlm(config: Config): Llm {
                 response_format: { type: "json_schema", json_schema: { name: r.schemaName, strict: false, schema } },
               };
               if (r.webSearch) body.plugins = [{ id: "web", max_results: m.webSearchResults }];
-              const reply = await postChat(m.chatUrl, body, m.timeoutMs);
+              const reply = await postChat(m.chatUrl, body, m.timeoutMs, m.retries);
               if (reply.usage?.cost) ctx.step.addCost(reply.usage.cost);
               const choice = reply.choices?.[0];
               lastRaw = choice?.message?.content ?? "";
