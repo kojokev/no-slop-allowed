@@ -60,7 +60,7 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
   const render = o.render ?? (await remotionRenderer(config.limits.render));
   const tracer = new Tracer(runDir, { brief: briefPath, run_id: runId, config: { count, seed, dev, profile: dev ? "dev" : "base", resumed: !!o.resume } });
   const clock = new RunClock({ budgets: config.budgets, targetMs: config.run.targetMs, hardCapMs: config.run.hardCapMs });
-  const ctx = (name: string, model?: string): StepCtx => ({ step: tracer.step(name, { stage: "shared", model }), clock, seed, workDir: paths.work, dev });
+  const ctx = (name: string, stage: "shared" | "portfolio" = "shared"): StepCtx => ({ step: tracer.step(name, { stage }), clock, seed, workDir: paths.work, dev });
   const cards = { formats: loadFormatCards(), styles: loadStyleCards() };
   const rng = makeRng(seed);
 
@@ -97,7 +97,7 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
   let check: Promise<{ restyle: number | null; reason: string }> | null = null;
   const crossCheck = (boards: Map<number, { boardPath: string }>) => {
     check ??= (async () => {
-      const c = { ...ctx("P1.cross_board"), step: tracer.step("P1.cross_board", { stage: "portfolio" }) };
+      const c = ctx("P1.cross_board", "portfolio");
       const r = await crossBoardCheck(boards, p, c, config).catch(() => ({ restyle: null, reason: "check failed" }));
       c.step.end();
       return r;
@@ -108,7 +108,7 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
   const deps: BranchDeps = { p, config, cards, render, tracer, clock, seed, workDir: paths.work, dev, runRoot: runDir, brief, dossier, barrier, crossCheck, finish: o.finish };
   const results = await Promise.all(selected.map((concept, i) => runBranch(i + 1, concept, deps)));
 
-  const rc = { ...ctx("P2.rank"), step: tracer.step("P2.rank", { stage: "portfolio" }) };
+  const rc = ctx("P2.rank", "portfolio");
   const ranked = await rank(results, p, rc, paths.work);
   rc.step.end();
   return deliver(ranked.ordered, ranked.topPick, { runDir, runId, briefSlug: slug, tracer, concepts: selected, historyDir });

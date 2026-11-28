@@ -112,3 +112,15 @@ describe("runBrief", () => {
 });
 
 void STYLES_BY_SLOT;
+
+describe("trace hygiene", () => {
+  test("each portfolio step appears once", async () => {
+    const { o } = opts();
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    const trace = JSON.parse(readFileSync(join(dirname(dirname(summary.videos[0].path)), "traces.json"), "utf8"));
+    const names = trace.steps.map((s: { name: string }) => s.name);
+    expect(names.filter((n: string) => n === "P2.rank")).toHaveLength(1);
+    expect(names.filter((n: string) => n === "P1.cross_board").length).toBeLessThanOrEqual(1);
+    expect(trace.steps.find((s: { name: string }) => s.name === "P2.rank").stage).toBe("portfolio");
+  });
+});
