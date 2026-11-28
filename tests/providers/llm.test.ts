@@ -1,0 +1,102 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { z } from "zod";
+
+const { subscribe } = vi.hoisted(() => ({ subscribe: vi.fn() }));
+vi.mock("@fal-ai/client", () => ({ fal: { subscribe, config: vi.fn(), storage: { upload: vi.fn() } } }));
+
+import { createLlm } from "../../src/providers/llm";
+import { setFalCache, setFalBackoff } from "../../src/providers/fal";
+import { createCache } from "../../src/core/cache";
+import { LlmJsonError } from "../../src/providers/types";
+import { loadConfig } from "../../src/config";
+import { testCtx } from "../helpers/ctx";
+
+const Schema = z.object({ a: z.number() });
+
+function reply(content: string, finish = "stop") {
+  return new Response(
+    JSON.stringify({ choices: [{ message: { content }, finish_reason: finish }], usage: { cost: 0.01 } }),
+    { status: 200, headers: { "content-type": "application/json" } },
+  );
+}
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  process.env.FAL_KEY = "test-key";
+  setFalCache(createCache(mkdtempSync(join(tmpdir(), "c-"))));
+  setFalBackoff([1, 1]);
+  subscribe.mockReset();
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("llm.json", () => {
+  test("sends the main model, a generous max_tokens and a JSON schema built from the zod schema", async () => {
+    fetchMock.mockResolvedValueOnce(reply('{"a":1}'));
+    const llm = createLlm(loadConfig());
+    const out = await llm.json({ system: "s", user: "u", schema: Schema, schemaName: "thing" }, testCtx());
+    expect(out).toEqual({ a: 1 });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(fetchMock.mock.calls[0][0]).toBe("https://fal.run/openrouter/router/openai/v1/chat/completions");
+    expect(body.model).toBe("anthropic/claude-opus-5.5");
+    expect(body.max_tokens).toBeGreaterThanOrEqual(4000);
+    expect(body.response_format.type).toBe("json_schema");
+    expect(body.response_format.json_schema.schema.properties).toEqual(
+      (z.toJSONSchema(Schema) as { properties: unknown }).properties,
+    );
+  });
+
+  test("turns a local image path into a data URI image part", async () => {
+    fetchMock.mockResolvedValueOnce(reply('{"a":2}'));
+    const dir = mkdtempSync(join(tmpdir(), "img-"));
+    const png = join(dir, "x.png");
+    writeFileSync(png, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const llm = createLlm(loadConfig());
+    await llm.json({ system: "s", user: "u", schema: Schema, schemaName: "t", images: [{ path: png }] }, testCtx());
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    const parts = body.messages[1].content;
+    const img = parts.find((p: { type: string }) => p.type === "image_url");
+    expect(img.image_url.url.startsWith("data:image/png;base64,")).toBe(true);
+  });
+
+  test("retries a truncated reply once with double max_tokens", async () => {
+    fetchMock.mockResolvedValueOnce(reply('{"a":', "length")).mockResolvedValueOnce(reply('{"a":3}'));
+    const llm = createLlm(loadConfig());
+    const out = await llm.json({ system: "s", user: "u", schema: Schema, schemaName: "t" }, testCtx());
+    expect(out).toEqual({ a: 3 });
+    const first = JSON.parse(fetchMock.mock.calls[0][1].body).max_tokens;
+    const second = JSON.parse(fetchMock.mock.calls[1][1].body).max_tokens;
+    expect(second).toBe(first * 2);
+  });
+
+  test("throws LlmJsonError after two schema-invalid replies", async () => {
+    fetchMock.mockResolvedValueOnce(reply('{"a":"x"}')).mockResolvedValueOnce(reply("not json"));
+    const llm = createLlm(loadConfig());
+    await expect(
+      llm.json({ system: "s", user: "u", schema: Schema, schemaName: "t" }, testCtx()),
+    ).rejects.toBeInstanceOf(LlmJsonError);
+  });
+});
+
+describe("llm.watchVideo", () => {
+  test("extracts JSON from a prose reply", async () => {
+    subscribe.mockResolvedValueOnce({ data: { output: 'Sure.\n```json\n{"a":4}\n```' } });
+    const llm = createLlm(loadConfig({ profile: "dev" }));
+    const out = await llm.watchVideo({ videoUrls: ["https://v/x.mp4"], system: "s", prompt: "p", schema: Schema }, testCtx());
+    expect(out).toEqual({ a: 4 });
+    expect(subscribe.mock.calls[0][0]).toBe("openrouter/router/video");
+    expect(subscribe.mock.calls[0][1].input.model).toBe("google/gemini-3.8-flash");
+  });
+
+  test("throws LlmJsonError after two invalid replies", async () => {
+    subscribe.mockResolvedValue({ data: { output: "no json here" } });
+    const llm = createLlm(loadConfig({ profile: "dev" }));
+    await expect(
+      llm.watchVideo({ videoUrls: ["https://v/x.mp4"], system: "s", prompt: "p", schema: Schema }, testCtx({ seed: 99 })),
+    ).rejects.toBeInstanceOf(LlmJsonError);
+  });
+});

@@ -1,0 +1,133 @@
+import { readFile } from "node:fs/promises";
+import { extname } from "node:path";
+import { z } from "zod";
+import type { Config } from "../config";
+import { createLimiter, type Limiter } from "../core/limit";
+import { falCall, isRetryable, sleep } from "./fal";
+import { type ImageInput, type Llm, LlmJsonError, type LlmJsonRequest, type LlmVideoRequest, type StepCtx } from "./types";
+
+const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
+
+async function imagePart(img: ImageInput) {
+  if ("url" in img) return { type: "image_url", image_url: { url: img.url } };
+  const mime = MIME[extname(img.path).toLowerCase()] ?? "image/png";
+  const b64 = (await readFile(img.path)).toString("base64");
+  return { type: "image_url", image_url: { url: `data:${mime};base64,${b64}` } };
+}
+
+/** JSON Schema for response_format, without the $schema marker some providers reject. */
+export function jsonSchemaFor(schema: z.ZodType<unknown>): Record<string, unknown> {
+  const { $schema: _drop, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
+  return rest;
+}
+
+/** Pulls the first JSON object or array out of a prose or fenced reply. */
+export function extractJson(text: string): unknown {
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+  const candidate = fenced ? fenced[1] : text;
+  const start = candidate.search(/[[{]/);
+  if (start < 0) throw new Error("no JSON found");
+  const close = candidate[start] === "{" ? "}" : "]";
+  const end = candidate.lastIndexOf(close);
+  if (end <= start) throw new Error("unterminated JSON");
+  return JSON.parse(candidate.slice(start, end + 1));
+}
+
+type ChatReply = {
+  choices?: { message?: { content?: string | null }; finish_reason?: string }[];
+  usage?: { cost?: number };
+};
+
+async function postChat(url: string, body: Record<string, unknown>, timeoutMs: number): Promise<ChatReply> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Key ${process.env.FAL_KEY ?? ""}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) throw Object.assign(new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`), { status: res.status });
+      return (await res.json()) as ChatReply;
+    } catch (err) {
+      lastErr = err;
+      if (!isRetryable(err) || attempt === 2) break;
+      await sleep(attempt === 0 ? 2000 : 8000);
+    }
+  }
+  throw lastErr;
+}
+
+let sharedLimit: Limiter | null = null;
+
+export function createLlm(config: Config): Llm {
+  const m = config.models.llm;
+  sharedLimit ??= createLimiter(config.limits.llm);
+  const limit = sharedLimit;
+  return {
+    async json<T>(r: LlmJsonRequest<T>, ctx: StepCtx): Promise<T> {
+      const images = await Promise.all((r.images ?? []).map(imagePart));
+      const messages = [
+        { role: "system", content: r.system },
+        { role: "user", content: [{ type: "text", text: r.user }, ...images] },
+      ];
+      const schema = jsonSchemaFor(r.schema as z.ZodType<unknown>);
+      let maxTokens = Math.max(4000, r.maxTokens ?? m.maxTokens);
+      let lastRaw = "";
+      return ctx.step.call(
+        "llm.json",
+        { model: m.main, schemaName: r.schemaName, system: r.system, user: r.user, images: images.length, webSearch: !!r.webSearch },
+        () =>
+          limit(async () => {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const body: Record<string, unknown> = {
+                model: m.main,
+                max_tokens: maxTokens,
+                messages,
+                response_format: { type: "json_schema", json_schema: { name: r.schemaName, strict: false, schema } },
+              };
+              if (r.webSearch) body.plugins = [{ id: "web", max_results: m.webSearchResults }];
+              const reply = await postChat(m.chatUrl, body, m.timeoutMs);
+              if (reply.usage?.cost) ctx.step.addCost(reply.usage.cost);
+              const choice = reply.choices?.[0];
+              lastRaw = choice?.message?.content ?? "";
+              if (choice?.finish_reason !== "length" && lastRaw) {
+                try {
+                  const parsed = r.schema.safeParse(extractJson(lastRaw));
+                  if (parsed.success) return parsed.data;
+                } catch {
+                  /* retry below */
+                }
+              }
+              maxTokens *= 2;
+            }
+            throw new LlmJsonError(`${r.schemaName}: no schema-valid reply after 2 attempts`, lastRaw.slice(0, 2000));
+          }),
+      );
+    },
+
+    async watchVideo<T>(r: LlmVideoRequest<T>, ctx: StepCtx): Promise<T> {
+      const schemaText = JSON.stringify(jsonSchemaFor(r.schema as z.ZodType<unknown>));
+      const prompt = `${r.prompt}\n\nReply with ONLY a JSON object matching this JSON Schema:\n${schemaText}`;
+      let lastRaw = "";
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const data = await falCall<{ output: string; usage?: { cost?: number } }>(
+          m.videoEndpoint,
+          { model: m.video, system_prompt: r.system, prompt, video_urls: r.videoUrls, max_tokens: m.maxTokens },
+          ctx,
+          { salt: `watch-${attempt}`, cache: attempt === 0, timeoutMs: m.timeoutMs },
+        );
+        if (data.usage?.cost) ctx.step.addCost(data.usage.cost);
+        lastRaw = data.output ?? "";
+        try {
+          const parsed = r.schema.safeParse(extractJson(lastRaw));
+          if (parsed.success) return parsed.data;
+        } catch {
+          /* retry */
+        }
+      }
+      throw new LlmJsonError("watchVideo: no schema-valid reply after 2 attempts", lastRaw.slice(0, 2000));
+    },
+  };
+}

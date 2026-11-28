@@ -1,0 +1,80 @@
+{
+  "$comment": "Every tunable value in the harness. Override per run with --config <file> (deep-merged; arrays replace) or a profile in config/profiles/. Endpoint input schemas: https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=<id>",
+  "run": {
+    "defaultCount": 3,
+    "targetMs": 720000,
+    "hardCapMs": 900000,
+    "fps": 30
+  },
+  "budgets": {
+    "research": 120000,
+    "concepts": 90000,
+    "script": 60000,
+    "storyboard": 150000,
+    "animatic": 30000,
+    "production": 240000,
+    "edit": 30000,
+    "review": 60000
+  },
+  "limits": { "fal": 8, "llm": 6, "render": 2 },
+  "thresholds": {
+    "pass": 4,
+    "floor": 3.5,
+    "floorRelaxed": 3.0,
+    "similarity": 4,
+    "wQuality": 0.5,
+    "wDifference": 0.5,
+    "voWerMax": 0.15
+  },
+  "loops": {
+    "anglesGenerated": 5,
+    "anglesKeptMin": 3,
+    "poolMin": 6,
+    "conceptsPerCall": 3,
+    "provocationsPerCall": 3,
+    "maxPools": 3,
+    "scriptRevisions": 2,
+    "stillCandidates": 2,
+    "stillCandidatesMax": 3,
+    "boardRedos": 2,
+    "clipAttempts": ["primary", "primary", "alternate"],
+    "ttsRetries": 1,
+    "reviewEditPasses": 1,
+    "secondCut": true
+  },
+  "models": {
+    "llm": {
+      "chatUrl": "https://fal.run/openrouter/router/openai/v1/chat/completions",
+      "videoEndpoint": "openrouter/router/video",
+      "main": "anthropic/claude-opus-5.5",
+      "video": "google/gemini-3.1-pro-preview",
+      "maxTokens": 8000,
+      "webSearchResults": 8,
+      "timeoutMs": 240000
+    },
+    "still": {
+      "draft": { "endpoint": "bytedance/seedream/v5.5/edit", "params": { "output_format": "png" }, "timeoutMs": 180000 },
+      "t2i": { "endpoint": "bytedance/seedream/v5.5/text-to-image", "params": { "output_format": "png" }, "timeoutMs": 180000 },
+      "redo": { "endpoint": "google/nano-banana-2.1/edit", "params": { "resolution": "2K", "output_format": "png" }, "timeoutMs": 180000 }
+    },
+    "clip": {
+      "primary": { "endpoint": "kling/v4/image-to-video", "params": { "resolution": "1080p" }, "timeoutMs": 420000 },
+      "alternate": { "endpoint": "google/gemini-omni-flash/v1.2/image-to-video", "params": { "resolution": "1080p" }, "timeoutMs": 420000 }
+    },
+    "music": {
+      "primary": { "endpoint": "elevenlabs/music/v2.5", "params": { "force_instrumental": true }, "timeoutMs": 240000 }
+    },
+    "tts": {
+      "primary": { "endpoint": "elevenlabs/tts/eleven-v4", "params": { "voice": "Rachel", "stability": 0.45, "similarity_boost": 0.75 }, "timeoutMs": 120000 }
+    },
+    "stt": {
+      "primary": { "endpoint": "fal-ai/elevenlabs/speech-to-text/scribe-v2", "params": { "diarize": false, "tag_audio_events": false }, "timeoutMs": 120000 }
+    }
+  },
+  "render": {
+    "animaticScale": 0.5,
+    "loudness": { "I": -14, "TP": -1.5, "LRA": 11 },
+    "musicVolume": 0.8,
+    "musicDuckedVolume": 0.35
+  }
+}

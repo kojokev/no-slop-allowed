@@ -1,0 +1,13 @@
+{
+  "$comment": "Cheap models for development runs (--dev). Same budgets and loops as the base config.",
+  "models": {
+    "llm": { "video": "google/gemini-3.8-flash" },
+    "still": {
+      "redo": { "endpoint": "bytedance/seedream/v5.5/edit", "params": { "output_format": "png" } }
+    },
+    "clip": {
+      "primary": { "endpoint": "google/gemini-omni-flash/v1.2/image-to-video", "params": { "resolution": "720p" } },
+      "alternate": { "endpoint": "google/gemini-omni-flash/v1.2/image-to-video", "params": { "resolution": "720p" } }
+    }
+  }
+}

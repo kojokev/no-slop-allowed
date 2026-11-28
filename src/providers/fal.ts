@@ -1,0 +1,94 @@
+import { fal } from "@fal-ai/client";
+import { type Cache, createCache, stableHash } from "../core/cache";
+import { createLimiter, type Limiter } from "../core/limit";
+import type { StepCtx } from "./types";
+
+/** Shared across every brief in the process (spec §11 concurrency). Limits come from config via setFalLimit. */
+const state = {
+  cache: createCache(process.env.NSA_CACHE_DIR ?? ".cache") as Cache,
+  limit: createLimiter(8) as Limiter,
+  backoffMs: [2000, 8000] as number[],
+};
+
+export function setFalLimit(n: number): void {
+  state.limit = createLimiter(n);
+}
+
+export function setFalCache(cache: Cache): void {
+  state.cache = cache;
+}
+
+export function setFalBackoff(ms: number[]): void {
+  state.backoffMs = ms;
+}
+
+export function falLimiter() {
+  return state.limit;
+}
+
+export function falCache() {
+  return state.cache;
+}
+
+class TimeoutError extends Error {
+  constructor(ms: number) {
+    super(`timed out after ${ms}ms`);
+    this.name = "TimeoutError";
+  }
+}
+
+/** 429, 5xx, timeouts and network errors (no status) are worth retrying; other 4xx are not. */
+export function isRetryable(err: unknown): boolean {
+  if (err instanceof TimeoutError) return true;
+  const status = (err as { status?: number })?.status;
+  return status === undefined || status === 429 || status >= 500;
+}
+
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new TimeoutError(ms)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
+}
+
+export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+type FalOpts = { timeoutMs?: number; retries?: number; salt?: string; cache?: boolean };
+
+/**
+ * One fal queue call: cached by (endpoint, input, seed, salt), limited, retried with backoff, traced.
+ * `salt` separates calls whose inputs are identical but should differ (e.g. two candidates of one shot).
+ */
+export async function falCall<T>(endpoint: string, input: Record<string, unknown>, ctx: StepCtx, opts: FalOpts = {}): Promise<T> {
+  const { timeoutMs = 300_000, retries = 2, salt = "", cache = true } = opts;
+  const key = stableHash({ endpoint, input, seed: ctx.seed, salt });
+  if (cache) {
+    const hit = await state.cache.get<T>(key);
+    if (hit !== undefined) return ctx.step.call(`fal:${endpoint}`, { input, cached: true }, async () => hit);
+  }
+  return ctx.step.call(`fal:${endpoint}`, { input }, async () => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await state.limit(() => withTimeout(fal.subscribe(endpoint, { input, logs: false }), timeoutMs));
+        const data = (res as { data: T }).data;
+        if (cache) await state.cache.set(key, data);
+        return data;
+      } catch (err) {
+        lastErr = err;
+        if (!isRetryable(err) || attempt === retries) break;
+        await sleep(state.backoffMs[Math.min(attempt, state.backoffMs.length - 1)] ?? 1000);
+      }
+    }
+    throw lastErr;
+  });
+}
