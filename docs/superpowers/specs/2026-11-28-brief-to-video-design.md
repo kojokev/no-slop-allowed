@@ -1,0 +1,458 @@
+# Brief-to-Video Harness — Design
+
+**Hackathon:** No Slop Allowed (36 Labs × fal), 2026-11-28
+**Status:** draft, awaiting approval
+
+---
+
+## 1. Intent
+
+Build a system that takes a brief (what is being promoted plus the objective, with no creative direction) and, **with no human in the loop**, produces **N finished promo videos**. Each one should be worth watching, and they should be clearly different from each other.
+
+The bet is that slop comes from decisions nobody made. Default AI video is generic cinematic footage, stock voiceover and stitched clips because nothing chose an idea. This harness makes the decisions a good creative team makes:
+
+- find one specific truth about the product
+- choose a format and a look that suit it
+- storyboard before shooting
+- check every expensive step against the plan
+
+It also makes those decisions differently every time, so the N videos, and later runs on the same brief, come out distinct.
+
+### Judging criteria (from the hackathon portal, as relayed by the user)
+
+| Weight | Criterion |
+|---|---|
+| Joint top | **High quality**: polished, engaging, clearly tailored to the brief |
+| Joint top | **Creatively diverse**: visually distinct content across briefs and runs |
+| Secondary | Reusable: fresh results on every run, not minor variations |
+| Secondary | Adaptable: works on any brief, including the hidden ones |
+| Secondary | Reliable but flexible: consistent process, room for original results |
+
+**Consequence for the design:** quality and diversity get the time and money. Reliability work goes only as far as guaranteeing that every run finishes with videos and a trace.
+
+## 2. Goals, non-goals, anti-goals
+
+**Goals**
+- One command takes one or more briefs plus `--count N` and produces N ranked videos per brief, plus `traces.json`, fully unattended.
+- Every video is polished: specific to the brand, a strong hook, a consistent look, the correct product, clean type and clean audio.
+- The N videos differ in idea, format and look. Re-running a brief produces new ideas, not variations on the old ones.
+- It works on any category: hardware, sportswear, drinks, software, and categories we haven't seen.
+- A run finishes in about 12 minutes (hard cap 15), so the hidden briefs fit inside the 20-minute window.
+
+**Non-goals**
+- Any UI, approval step or human review.
+- Training or fine-tuning models.
+- Lip-synced talking presenters. Off by default, because it's where AI video looks most uncanny.
+- Songs with vocals or lyrics. Music is instrumental only.
+- Optimising cost beyond staying inside the fal credits.
+
+**Anti-goals.** Each of these counts as a failure even if the run technically works:
+- A video that could be for any brand, i.e. one that fails the logo-swap test (§9).
+- N videos that are the same idea in different colours.
+- Generic AI-ad tropes: drone sweeps, lens flares, glowing particles, smiling stock people, "unlock your potential", "in a world…".
+- Wrong product details, such as a wrong button layout or invented features.
+- Depicting real, identifiable people (e.g. named athletes), or attributing quotes to real people.
+- A run that hangs, or ends with no video.
+
+## 3. Constraints
+
+- **Fully autonomous.** No prompts and no pauses. Every decision is made by an agent with a rubric, and every loop has an exit that doesn't need a person.
+- **Hidden briefs** are released 20 minutes before the deadline. They're run locally and the outputs are not edited by hand. There may be several, so they run in parallel.
+- **Every run produces** the videos plus `traces.json` covering steps, inputs and outputs, prompts and tool calls. Video files over 100 MB can't go into GitHub.
+- **Providers:** fal for images, video and audio. The Anthropic API for reasoning, vision judging and web research. Environment variables: `FAL_KEY`, `ANTHROPIC_API_KEY`.
+- **Claude can read images but not video or audio.** Judges see frames sampled from videos. Audio is checked by transcription and by its metadata.
+- **Local machine:** macOS, Node 24, Python 3.14, uv. ffmpeg is not installed yet and is needed for frame sampling and probing (`brew install ffmpeg`).
+- **Commits:** the README asks for public commits throughout the day.
+
+## 4. Approaches considered
+
+The user handed the "how" to me, so the choice below is **my call**.
+
+| | Approach | Trade-off |
+|---|---|---|
+| **A (chosen)** | **TypeScript pipeline + Remotion.** Each step is a function that writes JSON and media to disk. Claude handles thinking and judging, fal handles media, and Remotion handles code-driven scenes, typography and the final edit. | More code to write up front. In return: a predictable path and run time, every step traced, resume from any step, and polished type and motion graphics. Text and motion graphics are the clearest difference between a polished video and a montage. |
+| B | Claude Code skills run headless (`claude -p`) | Quickest to stand up and very flexible. But run time and path are hard to predict, the trace has to be reconstructed afterwards, and it's harder to guarantee finishing inside 20 minutes. |
+| C | Python + ffmpeg/MoviePy | Fine for montages of clips. Typography and motion graphics look generic, which pushes the output back toward the slop look. |
+
+## 5. Architecture overview
+
+A run has three parts:
+
+- **Shared:** runs once per brief.
+- **Branches:** run once per video, in parallel.
+- **Portfolio:** runs across all of the videos.
+
+```
+brief.md (+ --count N, --seed)
+  │
+  ▼  SHARED ─────────────────────────────────────────────
+  S0 Intake → S1 Research → S2 Angles (3–5)
+  → S3 Concept pool (~2N+2) ⟲ panel judge → S4 Pick N for difference
+  │
+  ├──────────────┬──────────────┐
+  ▼  BRANCH 1    ▼  BRANCH 2    ▼  BRANCH N      (parallel)
+  B1 Script + shot list ⟲
+  B2 Storyboard frames ⟲ ──┐
+                           ├─► P1 Cross-storyboard diversity check ⟲ (once)
+  B3 Animatic (safety net) │
+  B4 Production ⟲ (clips · code scenes · music · voiceover)
+  B5 Edit (2 cuts)
+  B6 Final review ⟲ (pick cut, ≤1 re-edit)
+  │
+  ▼  PORTFOLIO ──────────────────────────────────────────
+  P2 Rank N finals, name top pick → P3 Deliver (videos, traces.json, history)
+```
+
+Everything a step produces is written to the run folder. A step whose output already exists and validates is skipped on resume.
+
+## 6. Loop policy
+
+**The rule:** use a loop only where three things are true:
+1. Attempts vary a lot in quality.
+2. A judge can check the result against concrete criteria.
+3. Retrying costs less than letting a bad result carry forward.
+
+Everything else runs once and gets a mechanical check.
+
+| Kind | How it works | Used in |
+|---|---|---|
+| **Run once + check** | No judge. Checks are mechanical: schema valid, duration correct, render succeeded. | S0, B3, B5, P3 |
+| **Agent with a limit** | The agent chooses its own tool calls until a checklist is complete or its budget runs out. | S1 |
+| **Make several, judge picks** | Generate several options; a judge picks one (or N). | S2, S3/S4, B2, B6 |
+| **Draft, critique, revise** | A judge scores the draft and lists fixes; the writer revises. | B1 |
+| **Retry, then fall back** | Check, retry, try a different model, then use a safe substitute. | B4 |
+
+**Every loop has three exits:**
+1. It passes the threshold.
+2. It hits the round limit.
+3. It runs out of time.
+
+On exits 2 and 3 it keeps the **best-scoring attempt so far**, never simply the most recent one.
+
+**Run clock.** Each step has a time budget (§11). A global clock tracks the run. If the run falls behind, the remaining loops skip straight to their fallback. Branches that are furthest along are finished first, and every branch is guaranteed at least its animatic.
+
+## 7. Steps
+
+For each step: kind · does · doesn't · input → output · gate (what must be true before the next step starts) · limits · fallback.
+
+### S0 · Intake (run once + check)
+- **Does:** parses the brief markdown into `{name, url?, description, objective?}`. Creates the run folder, the run id and the seed, and starts the trace.
+- **Doesn't:** interpret the brief or add creative direction.
+- **Input → output:** `brief.md` → `brief.json`
+- **Gate:** the name and description are present.
+
+### S1 · Research (agent with a limit)
+- **Does:** answers five questions, each with a slot in the dossier:
+  1. **What exactly is it?** Specific features, numbers, materials, price, and what makes it physically or functionally distinctive.
+  2. **Who is it for, and at what moment in their day or life does it show up?**
+  3. **What do real users say, in their own words?** At least 3 quotes with source URLs, from reviews, Reddit or forums. These inform the writing; they are never shown on screen attributed to anyone.
+  4. **How does the brand look and sound?** Palette (hex), fonts (or the nearest Google Font), logo, tagline, tone words, sample copy.
+  5. **What does every ad in this category already do?** The clichés to avoid.
+  
+  It also downloads assets (product photos, UI screenshots, logo) and labels what each one shows and whether it's good enough to use as a reference.
+- **Doesn't:** market sizing, competitor deep-dives, anything behind a login, video scraping, more than about 10 pages, or creative ideas.
+- **Input → output:** `brief.json` → `dossier.json` + `assets/`
+- **Gate:** a **completeness check, not a quality judge.** Every slot is either filled or marked `not_found`.
+- **Limits:** stops at the first of: checklist complete, 15 tool calls, or 2 minutes.
+- **Fallback:** gaps are flagged in the dossier and later steps work around them. For example, with no usable product photo, the concept judge rules out styles that need product fidelity.
+- **Tools:** Claude with the server-side web search and web fetch tools, plus a local tool that downloads and labels images.
+
+### S2 · Angles (make several, judge picks)
+- **Does:** writes 5 candidate angles. Each is one true, specific thing about the product, the audience it speaks to and the emotion it aims for. Each must cite the dossier fact it rests on. A judge keeps the best 3–5. Angles that are too thin are dropped, but several are kept so the N videos can differ in what they say, not only in how they look.
+- **Doesn't:** decide visuals, style or script.
+- **Input → output:** dossier → `angles.json`
+- **Gate:** every angle traces back to a dossier fact and passes the logo-swap test.
+- **Limits:** one generation and one judging pass. No revision.
+
+### S3 · Concept pool (make several, panel judge)
+- **Does:** generates about `2N + 2` concepts (at least 6). Each concept has:
+  - a one-line idea
+  - the hook (what happens in the first 2 seconds)
+  - a structure outline
+  - why it fits *this* brand
+  - what it needs (assets, model types)
+  - its risks
+  - tags: `angle · format · style · structure · tone · audio · modality` (values in §8)
+  
+  The generator receives the dossier, the angles, the format and style cards (§10), the brief's history (§8) and a seeded draw from the provocation deck (§8).
+- **Doesn't:** shot-level detail.
+- **Input → output:** dossier, angles, cards, history → `concepts.json`
+- **Gate:** a **panel of three judge personas** (brand strategist, short-form editor, art director) scores every concept 1–5 on hook, specificity, surprise, format fit and makeability. Scores are averaged.
+- **Automatic fails:** fails the logo-swap test; depends on things models do badly (lip-synced dialogue, readable text inside generated footage, exact product detail without a reference photo); breaks an anti-goal.
+- **Limits:** one pool. If S4 can't find N good, different concepts, one more targeted pool is generated (§8).
+
+### S4 · Pick N for difference (selection)
+- **Does:** chooses N concepts that are both good and different from each other (algorithm in §8). Each chosen concept gets one **sharpening pass** that applies the panel's notes.
+- **Input → output:** `concepts.json` → `selected.json`
+- **Gate:** hard constraints met (§8), plus one judge call: "Would a viewer call any two of these the same idea?" If yes, swap the weaker one for the next-best candidate.
+
+### B1 · Script + shot list (draft, critique, revise; up to 2 revisions)
+- **Does:** writes timed beats (hook 0–2s → build → payoff → brand), voiceover lines if any, on-screen text, and the music brief (mood, tempo, length). For each shot:
+  - duration
+  - what we see
+  - camera and motion
+  - **method**: `ai_video` | `code_scene` | `real_asset`
+  - text overlay
+  - transition
+  - sound cue
+  
+  Also writes the branch's **style rules**: palette, lighting, lens, texture and type treatment, applied to every shot so the look stays consistent.
+- **Doesn't:** generate media.
+- **Input → output:** sharpened concept, dossier, format card, style card → `script.json`
+- **Gate:**
+  1. **Mechanical checks first:** shot durations add up to the format's target length; shot lengths fit the format's pacing; every shot has a method; text fits the character limits; brand appears.
+  2. **Then the judge:** does the hook land in 0–2 seconds, is there one message, does every shot earn its place, does it match the concept, is it free of the anti-slop list?
+- **Limits:** up to 2 revisions, then the best-scoring version.
+
+### B2 · Storyboard frames (make several, judge picks; up to 2 redos per shot)
+- **Does:** generates 2–3 candidate stills for each `ai_video` shot, using real product photos as image references and the style rules in the prompt. **Image and video prompts never ask for text.** All text comes from Remotion later. `code_scene` shots render a real frame from Remotion, and `real_asset` shots use the photo itself.
+- **Doesn't:** motion.
+- **Input → output:** `script.json`, `assets/` → `board/` + `storyboard.png` (a contact sheet)
+- **Gate:**
+  1. **For each shot,** the judge picks the best candidate: matches the shot description, the product is correct against the reference photo, no garbled text, extra fingers or melted geometry, on style.
+  2. **For the whole board** (one contact-sheet image): consistent look, varied shot sizes, and it reads as a story.
+- **Limits:** a failing shot is regenerated with the judge's notes, up to 2 times.
+- **Fallback:** a shot that still fails switches method, to `code_scene` (e.g. kinetic type) or to the `real_asset` photo.
+
+### P1 · Cross-storyboard diversity check (portfolio; runs once)
+- **Does:** when every branch has finished B2, a judge sees all N `storyboard.png` sheets in one call and names the pair that looks most alike, rating similarity 1–5.
+- **Gate:** if the similarity is 4 or more, the lower-ranked branch of that pair gets new style rules (palette, lighting, lens, texture) and regenerates its frames once.
+- **Why here:** it's the last cheap point to catch two videos that look alike, because nothing has been animated yet.
+- **Fallback:** if this check runs behind schedule, branches don't wait for it; it's skipped and logged.
+
+### B3 · Animatic (run once + check)
+- **Does:** Remotion renders the approved frames on the script's timings, with text overlays and either a temporary music track or silence → `animatic.mp4`.
+- **Gate:** the render succeeds and the duration matches.
+- **Why:** this is the **guaranteed fallback video** for the branch. If production fails, the branch ships a polished version of the animatic with slow camera moves on the stills.
+
+### B4 · Production (in parallel; retry, then fall back)
+- **Does:** runs these jobs in parallel:
+  - **image-to-video** for each `ai_video` shot, starting from its approved frame, with the shot's camera and motion described in the prompt
+  - **render** of each `code_scene`
+  - **instrumental music** generated to the target length
+  - **voiceover** (TTS) if the script has one
+- **Doesn't:** change the plan.
+- **Input → output:** board, script → `clips/`, `music.*`, `vo.*`
+- **Gate:**
+  - **Clips:** the judge compares 3–5 frames sampled from the clip against the approved still: warping, morphing, product drift, flicker, extra limbs.
+  - **Voiceover:** transcribed with speech-to-text and compared to the script. Too many word errors → one retry.
+  - **Music:** the duration is checked, and the edit trims or fades as needed.
+- **Limits and fallback for clips:** retry with a rewritten prompt → retry with the alternate video model → fall back to the still with a slow push-in or pan.
+
+### B5 · Edit (run once + check)
+- **Does:** Remotion assembles the cut on the animatic's timeline. It drops in the clips, places cuts on music beats, and adds:
+  - text and captions, burned in for formats watched on mute
+  - an end card with the logo and brand palette
+  - an audio mix, with music lowered under the voiceover and loudness normalised
+
+  It renders **two cuts that differ meaningfully**, for example a different opening hook shot, or a tighter versus a looser rhythm. The second cut is skipped if the branch is behind schedule.
+- **Gate:** each render succeeds; the duration, aspect ratio and loudness are within spec.
+
+### B6 · Final review (judge picks; up to 1 re-edit)
+- **Does:** for each cut, the judge receives a one-frame-per-second contact sheet, the first 3 seconds at a higher frame rate, the script and the voiceover transcript. It scores hook, clarity of message, brand presence, polish (artifacts, text, consistency) and format fit, then picks the better cut. It can order **one edit-level fix** (trim, reorder, swap a weak shot for its fallback, change text), after which the cut is re-rendered once.
+- **Doesn't:** regenerate clips. There's no time left at this point.
+- **Input → output:** cuts → `final.mp4` + `review.json`
+
+### P2 · Rank (portfolio)
+- **Does:** ranks the N finals using their B6 scores, plus one judge call that sees all N contact sheets together. Names a **top pick**, which covers the README's "final rendered video chosen by your system".
+- **Output:** `summary.json`
+
+### P3 · Deliver (run once + check)
+- **Does:** writes the videos in rank order, `traces.json`, `summary.json`, and each branch's storyboard and animatic. Appends this run to the history (§8).
+- **Gate:** every listed file exists, `traces.json` validates, and every video is under 100 MB.
+
+## 8. Diversity system (joint top criterion)
+
+Diversity is built in at five points.
+
+**1. Tagged concepts.** Every concept carries these tags:
+
+| Tag | Values (initial) |
+|---|---|
+| angle | the id of one of S2's angles |
+| format | `tiktok` · `linkedin` · `explainer` · `brand_film` · `teaser` (§10) |
+| style | `cinematic` · `ugc` · `product_studio` · `stylised_3d` · `illustrated_2d` · `kinetic_type` · `ui_led` · `documentary` (§10) |
+| structure | narrative · demo · montage · single-take · list/countdown · mock-genre (e.g. nature doc, infomercial, recipe) · before/after |
+| tone | playful · earnest · deadpan · epic · intimate · rebellious |
+| audio | voiceover-led · music-only · sound-design-led · text-led (works on mute) |
+| modality | ai_video · code · hybrid · real_asset |
+
+**2. Picking for difference (S4).**
+1. Drop automatic fails, and drop anything below the **quality floor** (panel mean under 3.5). A weak concept is never chosen just because it's different.
+2. Pick the highest-scoring concept.
+3. Until N are picked: for each remaining concept, *difference* = the share of tags that differ from the most similar concept already picked. Score each remaining concept as `0.5 × quality (normalised) + 0.5 × difference`, and pick the highest. The equal weights mirror the joint-top judging criteria.
+4. **Hard constraints:**
+   - no two picked concepts share a style
+   - if N ≥ 3: at least 2 different formats and at least 2 different angles
+5. **If the constraints can't be met,** generate one more pool, aimed at the missing styles and formats. If they still can't be met, relax angles first, then formats. Style is never relaxed.
+
+**3. Provocation deck (freshness across runs).** About 20 creative constraints, for example:
+- one continuous shot
+- no people on screen
+- told from the product's point of view
+- only the product's own sounds
+- one colour plus black
+- everything is miniature
+- told backwards
+- a mock nature documentary
+- the hook is a question
+- six words of text in total
+- a love letter
+- a countdown
+
+Each concept-generation call draws 2–3 provocations with the run's seed and applies them to about half the pool. Different seeds lead to different idea spaces.
+
+**4. History (across runs).** Each brief has `outputs/.history/<brief-slug>.json`, which records every past run's concept ideas and tags. The concept generator is told "already made: do something else". S4 also measures difference against the last 2 runs' picks, at half weight. A small global count of styles used across briefs nudges a batch of briefs to spread its styles, so different briefs come out visually distinct.
+
+**5. Cross-storyboard check (P1).** Catches two videos that look alike even when their tags differ.
+
+## 9. Quality system (joint top criterion)
+
+**Judges**
+- Claude Opus 5.5, with a separate system prompt per judge. A judge sees what it's judging against (the concept, the script or the shot row), the relevant dossier facts and the artifact. It **never sees the generator's reasoning.**
+- **Structured output:** for each criterion, a score from 1 to 5 with a one-line reason, plus `hard_fails[]` and `fixes[]`. Fixes must be specific and actionable, e.g. "the hook shot is a wide; open on the macro of the pads instead".
+- **Pass/fail is computed in code, not by the model.** A result passes when there are no hard fails and every criterion scores 4 or more. Thresholds can be tuned.
+- **Calibration:** every rubric describes what a 2 looks like and what a 5 looks like, so scores mean the same thing each time.
+- **The concept stage uses a panel of three personas** (§7 S3). Other stages use a single judge.
+
+**Quality rules every generator and judge follows**
+- **Logo-swap test:** if a competitor's logo could go on it and it would still work, it fails.
+- **Anti-slop list:** banned visuals (drone sweeps, lens flares, glowing particles, stock smiles, floating holograms) and banned copy ("unlock", "elevate", "seamless", "in a world", "revolutionise"). These appear in generator prompts and as automatic fails for judges.
+- **No AI-rendered text:** typography always comes from Remotion. Image and video prompts ask for no text.
+- **Product fidelity:** real product photos are passed as image references, and judges compare frames to the reference photo.
+- **Brand fidelity:** the palette and fonts from research drive text, captions and the end card.
+- **Consistency:** each branch's style rules go into every shot's prompt.
+- **Judges see sampled frames:** Claude can't watch video, so judges always get contact sheets or sampled frames, never a description of the video.
+
+## 10. Formats and styles
+
+These are data files that agents read, in `cards/formats/*.md` and `cards/styles/*.md`. New cards can be added without changing code.
+
+**Format card fields:** aspect ratio, target length, shot pacing, hook rule, text and caption rules, structure, how prominent the branding is, which styles suit it.
+
+| Format | Aspect | Length | Pacing / hook | Text | Structure / branding |
+|---|---|---|---|---|---|
+| tiktok (Reels/Shorts) | 9:16 | 15–30s | shots of 1–2s; hook by the first second | captions burned in (watched on mute) | feels native, not like an ad; brand late and light |
+| linkedin | 1:1 or 4:5 | 30–60s | calmer | captions | brand early; credibility: problem → insight → proof |
+| explainer | 16:9 | 45–90s | voiceover-led, clear | supporting labels | problem → how it works → benefit → call to action |
+| brand_film | 16:9 | 30–60s | music-led, emotional | minimal | logo at the end |
+| teaser | 9:16 or 16:9 | 10–20s | holds back, then reveals | very little | reveal + date or call to action |
+
+**Style card fields:** the look, how it's made (model types and/or Remotion), what it suits, what it needs, what goes wrong, prompt vocabulary (lens, light, texture), and banned clichés for that style.
+
+| Style | Made with | Good for | Needs / risks |
+|---|---|---|---|
+| cinematic | image → AI video, photoreal | emotion, lifestyle, sport | faces and hands, consistency between shots |
+| ugc | handheld phone look, POV, hands only | TikTok, consumer products | no talking to camera by default (lip-sync is off) |
+| product_studio | tabletop and macro, controlled light | hardware, packaged goods | **needs a real product photo** |
+| stylised_3d | 3D or clay-like worlds | consumer brands, abstract ideas | can turn too cute and off-brand |
+| illustrated_2d | illustration, collage, paper-cut | food and drink, storytelling, explainers | consistency between frames |
+| kinetic_type | Remotion (code) | software, LinkedIn, explainers, hooks | never fails to generate; the most reliable fallback |
+| ui_led | the product's interface recreated and animated in Remotion | SaaS and apps | needs UI screenshots |
+| documentary | grain, observational framing, archival texture | heritage brands, sport, craft | must not show real identifiable people |
+
+Shots can mix methods within one video. A cinematic film can end on kinetic type, for example.
+
+## 11. Time and cost budget
+
+**Target is about 12 minutes per run, with a hard cap of 15.** Briefs in a batch run in parallel.
+
+| Part | Budget |
+|---|---|
+| S0–S1 intake and research | 2 min |
+| S2–S4 angles, pool, selection | 1.5 min |
+| B1 script | 1 min |
+| B2 + P1 storyboard and diversity check | 2.5 min |
+| B3 animatic | 0.5 min |
+| B4 production | 4 min |
+| B5 edit | 0.5 min |
+| B6 + P2 + P3 review, rank, deliver | 1 min |
+
+- **Concurrency:** one shared limit on simultaneous fal calls across all branches and briefs, plus a separate limit for Remotion renders, which are CPU-bound. Starting values are left to the builder (§15).
+- **Cost:** grows roughly linearly with N. **Default `--count 3`.** Every fal and Claude call is cached by a hash of its inputs, so development reruns don't spend credits twice.
+
+## 12. Outputs, traces and CLI
+
+**CLI**
+```bash
+npm run make -- briefs/01-ep-133.md                     # one brief, default N=3
+npm run make -- hidden/*.md --count 4 --seed 42         # batch, in parallel
+npm run make -- --resume outputs/01-ep-133/<run-id>     # continue a run
+```
+
+**Run folder**
+```
+outputs/<brief-slug>/<run-id>/
+  summary.json            ranking, top pick, scores per video
+  traces.json             every step of every branch
+  dossier.json  angles.json  concepts.json  selected.json
+  videos/01-<concept-slug>.mp4 … N     (in rank order)
+  branches/<n>-<slug>/  concept.json script.json storyboard.png animatic.mp4 review.json final.mp4
+  work/                   (gitignored) candidate images, raw clips, frames, cache
+outputs/.history/<brief-slug>.json
+```
+
+**`traces.json`** extends `traces.example.json`:
+```json
+{
+  "brief": "briefs/01-ep-133.md",
+  "run_id": "…",
+  "config": { "count": 3, "seed": 42 },
+  "started_at": "…", "finished_at": "…",
+  "output_videos": [
+    { "rank": 1, "top_pick": true, "path": "…/videos/01-….mp4",
+      "concept": "…", "format": "tiktok", "style": "product_studio", "scores": {} }
+  ],
+  "steps": [
+    { "id": "…", "name": "B2.storyboard", "stage": "branch", "branch": 1, "attempt": 2,
+      "model": "…", "inputs": {}, "prompt": "…",
+      "tool_calls": [{ "tool": "…", "arguments": {}, "result": {} }],
+      "outputs": {}, "scores": {}, "decision": "regenerate: product warped",
+      "duration_ms": 0, "cost_usd": 0 }
+  ]
+}
+```
+Every Claude and fal call goes through one wrapper that writes its trace entry, so the trace can't drift out of step with what actually happened.
+
+## 13. Models
+
+- **Reasoning, writing, research and every judge:** Claude Opus 5.5 (`claude-opus-5-5`) through the Anthropic TypeScript SDK.
+  - adaptive thinking, with higher effort for concepts and judges and lower effort for extraction
+  - structured outputs for every step's JSON
+  - server-side web search and web fetch for research
+  - server-side refusal fallbacks enabled
+- **fal, chosen by category:**
+  - image generation and editing that accepts reference images (storyboard frames)
+  - image-to-video: at least two models, a primary and an alternate for retries, routed by shot type (product/object, people, stylised)
+  - instrumental music with duration control
+  - text-to-speech
+  - speech-to-text (to check the voiceover)
+  
+  **Exact model IDs are chosen at build time from fal's live catalog**, not from memory. They live in a routing table in config, so models can be swapped without code changes.
+
+## 14. Build order
+
+The order is set up so a submittable result exists from step 2 onward.
+
+1. **Setup:** keys, ffmpeg, TypeScript + Remotion scaffold, the trace wrapper, and the call cache.
+2. **A thin version that runs end to end with N=1:** intake → research → one concept → script → stills → animatic → `final.mp4` + `traces.json`, on all 4 starter briefs.
+3. **Branching:** `--count N`, the concept pool and picking for difference.
+4. **Real production:** image-to-video, music, voiceover, the edit with type and end card.
+5. **Judges and loops:** the concept panel, script critique, storyboard picking and redos, clip checks with fallbacks, final review.
+6. **Code-driven styles and the format cards:** `kinetic_type`, `ui_led`, captions per format.
+7. **Diversity extras:** history, the provocation deck, the cross-storyboard check, ranking.
+8. **Hardening:** step budgets and the run clock, resume, concurrency limits; test on made-up briefs outside the starter categories (e.g. a charity, a B2B tool, a restaurant); run each brief twice and compare; a **timed rehearsal of the hidden-brief run** (several briefs in parallel, then commit, then fill in `SUBMISSION.md`).
+
+If time runs short, cut from the end of 7, then 6. Never cut 2 or 8's rehearsal.
+
+## 15. Left to the builder
+
+- Exact fal model IDs and the routing table (from the live catalog).
+- Prompt wording for every generator and judge, within the rubrics above.
+- The design of the Remotion components (type treatments, captions, end card, transitions).
+- Tuning thresholds (the pass score, the quality floor, the similarity cut-off) after the first runs.
+- Starting values for the fal and Remotion concurrency limits.
+- The full text of each format and style card, and of the provocation deck, using the fields above.
+- How frames are sampled and how contact sheets are laid out.
+- How the two cuts in B5 differ.
+- The exact history file format.
