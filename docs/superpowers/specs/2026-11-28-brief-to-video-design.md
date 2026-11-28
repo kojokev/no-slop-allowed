@@ -1,7 +1,7 @@
 # Brief-to-Video Harness — Design
 
 **Hackathon:** No Slop Allowed (36 Labs × fal), 2026-11-28
-**Status:** draft, awaiting approval
+**Status:** approved 2026-11-28 ("let's start building")
 
 ---
 
@@ -59,8 +59,8 @@ It also makes those decisions differently every time, so the N videos, and later
 - **Fully autonomous.** No prompts and no pauses. Every decision is made by an agent with a rubric, and every loop has an exit that doesn't need a person.
 - **Hidden briefs** are released 20 minutes before the deadline. They're run locally and the outputs are not edited by hand. There may be several, so they run in parallel.
 - **Every run produces** the videos plus `traces.json` covering steps, inputs and outputs, prompts and tool calls. Video files over 100 MB can't go into GitHub.
-- **Providers:** fal for images, video and audio. The Anthropic API for reasoning, vision judging and web research. Environment variables: `FAL_KEY`, `ANTHROPIC_API_KEY`.
-- **Claude can read images but not video or audio.** Judges see frames sampled from videos. Audio is checked by transcription and by its metadata.
+- **Providers:** everything goes through **fal**: images, video, audio, *and* the language models (fal's OpenRouter router). The only environment variable is `FAL_KEY`, kept in a gitignored `.env`. No Anthropic API key or Claude Code login is needed (§13). The user decided this on 2026-11-28.
+- **Judges that need to watch motion or hear audio use Gemini** through fal's video endpoint (`openrouter/router/video`), which takes whole video files. Still-image judges use Claude Opus 5.5 with vision. Having the final judge come from a different model family than the generator also reduces a judge's bias toward its own model's work.
 - **Local machine:** macOS, Node 24, Python 3.14, uv. ffmpeg is not installed yet and is needed for frame sampling and probing (`brew install ffmpeg`).
 - **Commits:** the README asks for public commits throughout the day.
 
@@ -233,10 +233,10 @@ For each step: kind · does · doesn't · input → output · gate (what must be
   - **instrumental music** generated to the target length
   - **voiceover** (TTS) if the script has one
 - **Doesn't:** change the plan.
-- **Code scenes are data, not code (my call).** `code_scene` shots are Remotion components from a fixed library (kinetic type, UI mock, end card, split screen, captions). The script fills them with structured props. Claude never writes code during a run, so nothing can fail to compile.
+- **Code scenes are data, not code (my call).** `code_scene` shots are Remotion components from a fixed library (kinetic type, UI mock, end card; captions are added by the edit). The script fills them with structured props. Claude never writes code during a run, so nothing can fail to compile.
 - **Input → output:** board, script → `clips/`, `music.*`, `vo.*`
 - **Gate:**
-  - **Clips:** the judge compares 3–5 frames sampled from the clip against the approved still: warping, morphing, product drift, flicker, extra limbs.
+  - **Clips:** Gemini watches each clip alongside the shot description and the product facts, looking for warping, morphing, product drift, flicker and extra limbs. Claude also compares the clip's last frame with the approved still to catch product drift.
   - **Voiceover:** transcribed with speech-to-text and compared to the script. Too many word errors → one retry.
   - **Music:** the duration is checked, and the edit trims or fades as needed.
 - **Limits and fallback for clips:** retry with a rewritten prompt → retry with the alternate video model → fall back to the still with a slow push-in or pan.
@@ -251,7 +251,7 @@ For each step: kind · does · doesn't · input → output · gate (what must be
 - **Gate:** each render succeeds; the duration, aspect ratio and loudness are within spec.
 
 ### B6 · Final review (judge picks; up to 1 re-edit)
-- **Does:** for each cut, the judge receives a one-frame-per-second contact sheet, the first 3 seconds at a higher frame rate, the script and the voiceover transcript. It scores hook, clarity of message, brand presence, polish (artifacts, text, consistency) and format fit, then picks the better cut. It can order **one edit-level fix** (trim, reorder, swap a weak shot for its fallback, change text), after which the cut is re-rendered once.
+- **Does:** for each cut, **Gemini watches the whole video**, including motion, pacing and audio. Claude separately gets a one-frame-per-second contact sheet, the script and the voiceover transcript. Both score hook, clarity of message, brand presence, polish (artifacts, text, consistency) and format fit, and the scores are averaged to pick the better cut. The review can order **one edit-level fix** (trim, reorder, swap a weak shot for its fallback, change text), after which the cut is re-rendered once.
 - **Doesn't:** regenerate clips. There's no time left at this point.
 - **Input → output:** cuts → `final.mp4` + `review.json`
 
@@ -332,7 +332,7 @@ Each concept-generation call draws 2–3 provocations with the run's seed and ap
 - **Product fidelity:** real product photos are passed as image references, and judges compare frames to the reference photo.
 - **Brand fidelity:** the palette and fonts from research drive text, captions and the end card.
 - **Consistency:** each branch's style rules go into every shot's prompt.
-- **Judges see sampled frames:** Claude can't watch video, so judges always get contact sheets or sampled frames, never a description of the video.
+- **Judges look at the real thing:** still-image judges (Claude) get the images or contact sheets themselves. Judges for clips and final cuts (Gemini) watch the actual video files. No judge works from a text description of media.
 
 ## 10. Formats and styles
 
@@ -430,19 +430,31 @@ Every Claude and fal call goes through one wrapper that writes its trace entry, 
 
 ## 13. Models
 
-- **Reasoning, writing, research and every judge:** Claude Opus 5.5 (`claude-opus-5-5`) through the Anthropic TypeScript SDK.
-  - adaptive thinking, with higher effort for concepts and judges and lower effort for extraction
-  - structured outputs for every step's JSON
-  - server-side web search and web fetch for research
-  - server-side refusal fallbacks enabled
-- **fal, chosen by category:**
-  - image generation and editing that accepts reference images (storyboard frames)
-  - image-to-video: at least two models, a primary and an alternate for retries, routed by shot type (product/object, people, stylised)
-  - instrumental music with duration control
-  - text-to-speech
-  - speech-to-text (to check the voiceover)
-  
-  **Exact model IDs are chosen at build time from fal's live catalog**, not from memory. They live in a routing table in config, so models can be swapped without code changes.
+**Every model goes through fal, using one key: `FAL_KEY`.** The user decided this on 2026-11-28, and it was tested the same day.
+
+**Language models** are called through fal's OpenRouter router. They all sit behind one `llm` module, so the model behind each role can be changed in config.
+
+| Role | Model | Endpoint |
+|---|---|---|
+| Thinking, writing, still-image judges | `anthropic/claude-opus-5.5` | `https://fal.run/openrouter/router/openai/v1/chat/completions` (OpenAI-compatible). Uses `response_format: json_schema` for structured output and `image_url` content parts for images. **Tested:** schema-valid JSON in about 6 seconds for about $0.01. |
+| Research with web search | `anthropic/claude-opus-5.5` | the same endpoint with OpenRouter's web search turned on. The native `openrouter/router` endpoint has an `enable_web_search` flag; the builder checks which of the two returns sources more reliably. |
+| Judges that watch video | `google/gemini-3.1-pro-preview` (primary) and `google/gemini-3.8-flash` (faster alternate) | `openrouter/router/video` (fal queue), taking `video_urls`. It has no JSON-schema mode, so JSON is requested in the prompt, validated, and retried once if invalid. |
+
+**Thinking budget:** set `max_tokens` generously (at least 4000). Opus spends output tokens on reasoning first; a 300-token cap returned empty content when tested.
+
+**Media models.** Starting routing table, taken from fal's live catalog with prices checked on 2026-11-28:
+
+| Job | Primary | Alternate / development |
+|---|---|---|
+| Storyboard stills (with reference images) | `bytedance/seedream/v5.5/edit`, $0.03 per image; `bytedance/seedream/v5.5/text-to-image` when there's no reference | `google/nano-banana-2.1/edit` (stronger with references, but about $1 per image, so used for redos only) |
+| Image-to-video | `kling/v4/image-to-video`, $0.157 per second | `google/gemini-omni-flash/v1.2/image-to-video`, $0.027 per second. **Used during development**, and as the retry alternate. `fal-ai/veo3.1/fast/image-to-video` ($0.15 per second) is another option. |
+| Music (instrumental) | `elevenlabs/music/v2.5`, $0.60 per minute | `google/lyria-3.5` |
+| Voiceover | `elevenlabs/tts/eleven-v4`, $0.08 per 1,000 characters | `google/gemini-3.8-flash-tts` |
+| Voiceover check | `fal-ai/elevenlabs/speech-to-text/scribe-v2` | none |
+
+**Rough cost per video, using the primary models:** about 6 AI-generated shots of 5 seconds each on Kling is about $4.70. Retries add about 30%. Stills, music and the language models add about $1.50. That's roughly **$7–8 per video, or about $22 per run at N=3**. With the development models it's under about $2 per video.
+
+The routing table lives in `src/config/models.ts`. A `--dev` flag switches every role to its cheaper model. Each endpoint's input schema is fetched from `https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=<id>` when its adapter is written, rather than guessed.
 
 ## 14. Build order
 
