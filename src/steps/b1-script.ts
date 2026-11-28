@@ -43,6 +43,7 @@ export async function writeScript(
         user: `${dossierText}\n\nCONCEPT: ${concept.idea}\nHOOK: ${concept.hook}\n\n${scriptText(s)}\n\n${rubricText("script")}`,
         schema: judgmentFor("script"),
         schemaName: "script_judge",
+        role: "judge",
       },
       ctx,
     );

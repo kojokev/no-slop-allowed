@@ -74,7 +74,7 @@ export async function selectStep(
 
   if (res.selected.length > 1) {
     const overlap = await d.p.llm
-      .json({ system: SAME_IDEA_SYSTEM, user: sameIdeaUser(res.selected), schema: SameIdea, schemaName: "same_idea" }, ctx)
+      .json({ system: SAME_IDEA_SYSTEM, user: sameIdeaUser(res.selected), schema: SameIdea, schemaName: "same_idea", role: "judge" }, ctx)
       .catch(() => ({ pairs: [] }));
     const byId = new Map(pool.map((c) => [c.id, c]));
     const drop = new Set(

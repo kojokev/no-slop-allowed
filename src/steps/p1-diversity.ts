@@ -15,6 +15,7 @@ export async function crossBoardCheck(boards: Map<number, { boardPath: string }>
       user: `Images are storyboards for videos ${ids.join(", ")} (in that order). Which two look most alike (same palette, lighting, framing, texture or subject)? Rate their visual similarity 1 (completely different) to 5 (could be the same film).`,
       schema: CrossBoard,
       schemaName: "cross_board",
+      role: "judge",
       images: ids.map((i) => ({ path: boards.get(i)!.boardPath })),
     },
     ctx,

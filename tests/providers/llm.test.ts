@@ -128,3 +128,13 @@ describe("jsonSchemaFor", () => {
     expect(json).toContain('"additionalProperties"');
   });
 });
+
+describe("llm.json roles", () => {
+  test("judge calls use the configured judge model", async () => {
+    fetchMock.mockResolvedValueOnce(reply('{"a":1}'));
+    const { deepMerge } = await import("../../src/config");
+    const cfg = deepMerge(loadConfig() as never, { models: { llm: { judge: "anthropic/claude-sonnet-5.5" } } }) as never;
+    await createLlm(cfg).json({ system: "s", user: "u", schema: Schema, schemaName: "t", role: "judge" }, testCtx());
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe("anthropic/claude-sonnet-5.5");
+  });
+});

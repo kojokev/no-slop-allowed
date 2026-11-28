@@ -89,15 +89,16 @@ export function createLlm(config: Config): Llm {
       ];
       const schema = jsonSchemaFor(r.schema as z.ZodType<unknown>);
       let maxTokens = Math.max(4000, r.maxTokens ?? m.maxTokens);
+      const model = r.role === "judge" ? m.judge : m.main;
       let lastRaw = "";
       return ctx.step.call(
         "llm.json",
-        { model: m.main, schemaName: r.schemaName, system: r.system, user: r.user, images: images.length, webSearch: !!r.webSearch },
+        { model, schemaName: r.schemaName, system: r.system, user: r.user, images: images.length, webSearch: !!r.webSearch },
         () =>
           limit(async () => {
             for (let attempt = 0; attempt < 2; attempt++) {
               const body: Record<string, unknown> = {
-                model: m.main,
+                model,
                 max_tokens: maxTokens,
                 messages,
                 response_format: { type: "json_schema", json_schema: { name: r.schemaName, strict: false, schema } },

@@ -24,7 +24,8 @@
     "similarity": 4,
     "wQuality": 0.5,
     "wDifference": 0.5,
-    "voWerMax": 0.15
+    "voWerMax": 0.15,
+    "acceptFloor": 3.5
   },
   "loops": {
     "anglesGenerated": 5,
@@ -47,6 +48,7 @@
       "chatUrl": "https://fal.run/openrouter/router/openai/v1/chat/completions",
       "videoEndpoint": "openrouter/router/video",
       "main": "anthropic/claude-opus-5.5",
+      "judge": "anthropic/claude-sonnet-5.5",
       "video": "google/gemini-3.1-pro-preview",
       "maxTokens": 8000,
       "webSearchResults": 8,

@@ -19,6 +19,7 @@ export async function angles(d: Dossier, b: Brief, p: Providers, ctx: StepCtx, c
       user: `${dossierBlock(d, b)}\n\n${rubricText("angle")}\n\nAngles:\n${drafts.angles.map((a) => `${a.id}: ${a.truth} (evidence: ${a.evidence})`).join("\n")}\n\nReturn one judgment per angleId.`,
       schema: Judged,
       schemaName: "angles_judge",
+      role: "judge",
     },
     ctx,
   );

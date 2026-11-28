@@ -15,6 +15,7 @@ describe("loadConfig", () => {
     const c = loadConfig();
     expect(c.models.clip.primary.endpoint).toBe("kling/v4/image-to-video");
     expect(c.models.llm.main).toBe("anthropic/claude-opus-5.5");
+    expect(c.models.llm.judge).toBe("anthropic/claude-sonnet-5.5");
     expect(c.budgets.production).toBe(240_000);
     expect(c.thresholds.pass).toBe(4);
   });

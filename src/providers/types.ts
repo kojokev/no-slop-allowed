@@ -22,6 +22,8 @@ export type LlmJsonRequest<T> = {
   images?: ImageInput[];
   webSearch?: boolean;
   maxTokens?: number;
+  /** "judge" calls use config models.llm.judge; everything else uses models.llm.main. */
+  role?: "main" | "judge";
 };
 
 export type LlmVideoRequest<T> = {

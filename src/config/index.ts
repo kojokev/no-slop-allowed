@@ -39,6 +39,7 @@ export const ConfigSchema = z.object({
     wQuality: z.number(),
     wDifference: z.number(),
     voWerMax: z.number(),
+    acceptFloor: z.number(),
   }),
   loops: z.object({
     anglesGenerated: z.number().int().min(1),
@@ -61,6 +62,7 @@ export const ConfigSchema = z.object({
       chatUrl: z.string(),
       videoEndpoint: z.string(),
       main: z.string(),
+      judge: z.string(),
       video: z.string(),
       maxTokens: z.number().int().min(4000),
       webSearchResults: z.number().int().min(1),

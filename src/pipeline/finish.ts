@@ -1,0 +1,45 @@
+/** B4 → B5 (→ B6 in review.ts): the default way a branch turns its storyboard into a finished video. */
+import { copyFile } from "node:fs/promises";
+import { meanScore } from "../judges/rubrics";
+import { review } from "../steps/b6-review";
+import { join } from "node:path";
+import { produce } from "../steps/b4-production";
+import { edit } from "../steps/b5-edit";
+import { brandLogo } from "../steps/b3-animatic";
+import { buildTimeline } from "../timeline/build";
+import type { FinishArgs } from "./branch";
+
+export async function productionFinish(a: FinishArgs) {
+  const { deps, sb, dir } = a;
+  const c = a.ctx("B4.production");
+  c.clock.startStep("production");
+  if (c.clock.shouldFallback("production")) {
+    c.step.set({ decision: "fallback:clock — stills final" });
+    c.step.end();
+    const t = buildTimeline(sb.script, { frames: sb.frames }, { logoUrl: brandLogo(deps.dossier) }, deps.config);
+    return { finalPath: await deps.render.renderTimeline(t, join(dir, "final.mp4")), score: sb.boardScore, result: null, usedFallbacks: ["stills_only:clock"] };
+  }
+  const prod = await produce(sb.script, sb.frames, deps.dossier, deps.p, c, { config: deps.config, captions: deps.cards.formats[sb.script.format].captions });
+  c.step.end();
+
+  const e = a.ctx("B5.edit");
+  e.clock.startStep("edit");
+  const cuts = await edit(sb.script, prod, sb.frames, e, { config: deps.config, render: deps.render, dossier: deps.dossier, dir });
+  e.step.end();
+
+  const r = a.ctx("B6.review");
+  r.clock.startStep("review");
+  const rv = await review(cuts, sb.script, prod, sb.frames, deps.p, r, { config: deps.config, render: deps.render, dossier: deps.dossier, dir }).catch(() => null);
+  r.step.end();
+
+  const finalPath = join(dir, "final.mp4");
+  const picked = rv?.finalPath ?? cuts.cutA;
+  if (picked !== finalPath) await copyFile(picked, finalPath);
+  const stills = Object.entries(prod.clips).filter(([, v]) => v === null).map(([k]) => `still:${k}`);
+  return {
+    finalPath,
+    score: rv ? meanScore(rv.result) : sb.boardScore,
+    result: rv?.result ?? null,
+    usedFallbacks: [...stills, ...(prod.musicUrl ? [] : ["no_music"]), ...(rv ? [] : ["review_failed"])],
+  };
+}

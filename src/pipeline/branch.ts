@@ -14,6 +14,7 @@ import { animatic, brandLogo } from "../steps/b3-animatic";
 import { restyle } from "../steps/p1-diversity";
 import type { Cards } from "../steps/s3-concepts";
 import { buildTimeline } from "../timeline/build";
+import { productionFinish } from "./finish";
 import type { Renderer } from "./render";
 
 export type BranchDeps = {
@@ -90,9 +91,7 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     a.step.set({ outputs: { animaticPath } });
     a.step.end();
 
-    const fin = deps.finish
-      ? await deps.finish({ n, script: sb.script, sb, dir, ctx, animaticPath, deps })
-      : await stillsFinal(sb, dir, deps, ctx);
+    const fin = await (deps.finish ?? productionFinish)({ n, script: sb.script, sb, dir, ctx, animaticPath, deps });
     const result: BranchResult = {
       branch: n,
       conceptId: concept.id,
@@ -113,16 +112,6 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     if (!arrived) deps.barrier.withdraw();
     return emergency(n, concept, dir, deps, ctx, err);
   }
-}
-
-/** Milestone default (before production exists): the animatic's timeline at full resolution. */
-async function stillsFinal(sb: StoryboardResult, dir: string, deps: BranchDeps, ctx: (n: string) => StepCtx) {
-  const c = ctx("B5.edit.stills");
-  const t = buildTimeline(sb.script, { frames: sb.frames }, { logoUrl: brandLogo(deps.dossier) }, deps.config);
-  const finalPath = await deps.render.renderTimeline(t, join(dir, "final.mp4"));
-  c.step.set({ decision: "stills final (no production)" });
-  c.step.end();
-  return { finalPath, score: sb.boardScore, result: null, usedFallbacks: ["stills_only"] };
 }
 
 /** Last resort so a run always delivers N videos: the concept's hook as kinetic type plus the end card. */

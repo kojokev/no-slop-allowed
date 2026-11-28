@@ -120,7 +120,7 @@ export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b:
   const panels = await Promise.all(
     PERSONAS.map((persona) =>
       p.llm
-        .json({ system: persona.system, user: panelUser(concepts, rubric, dossierText), schema: Panel, schemaName: "concepts_panel" }, ctx)
+        .json({ system: persona.system, user: panelUser(concepts, rubric, dossierText), schema: Panel, schemaName: "concepts_panel", role: "judge" }, ctx)
         .then((r) => ({ persona: persona.id, byId: new Map(r.judgments.map((j) => [j.conceptId, j])) }))
         .catch(() => null),
     ),
