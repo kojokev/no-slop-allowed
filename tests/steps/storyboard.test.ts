@@ -130,3 +130,24 @@ describe("hero frame (spec §3.2)", () => {
     expect(calls.filter((c) => c.prompt.includes("scene s2")).every((c) => !c.refs)).toBe(true);
   });
 });
+
+describe("candidates share one request (fal account limit)", () => {
+  test("each shot's draft candidates come from a single stills call", async () => {
+    let n = 0;
+    const stills = vi.fn(async (r: { count: number }) => Array.from({ length: r.count }, () => ({ url: `https://s/${++n}.png`, path: fixtureMedia().png })));
+    const still = vi.fn(async () => ({ url: `https://s/${++n}.png`, path: fixtureMedia().png }));
+    const p = fakeProviders(
+      {
+        hero_judge: () => ({ candidates: [{ index: 0, ...fullJudgment("frame", 5) }] }),
+        frames_judge: () => ({ shots: [] }),
+        board_judge: () => ({ ...fullJudgment("board", 4), failingShots: [] }),
+      },
+      { media: { still, stills } },
+    );
+    const config = loadConfig();
+    await storyboard(script, dossier(), p, testCtx(), { config, cards: { formats: loadFormatCards(), styles: loadStyleCards() }, render, branchDir: mkdtempSync(join(tmpdir(), "sb-")), styleId: "cinematic" });
+    expect(stills).toHaveBeenCalledTimes(3); // hero (s3) + s1 + s2
+    expect(stills.mock.calls.map((c) => c[0].count)).toEqual([config.loops.heroOptions, config.loops.stillCandidates, config.loops.stillCandidates]);
+    expect(still).not.toHaveBeenCalled();
+  });
+});

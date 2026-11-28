@@ -30,6 +30,8 @@ export function fakeProviders(handlers: Record<string, JsonHandler> = {}, opts: 
   const calls = { json: [] as string[], video: 0 };
   const media: Media = {
     still: vi.fn(async () => ({ url: "https://example.invalid/still.png", path: f.png })),
+    // Delegates to still() (as overridden) so per-call recorders keep working; tests can supply their own.
+    stills: vi.fn(async (r, ctx) => Promise.all(Array.from({ length: r.count }, (_, i) => media.still({ ...r, salt: `${r.salt ?? ""}-${i}` }, ctx)))),
     clip: vi.fn(async () => ({ url: "https://example.invalid/clip.mp4", path: f.mp4 })),
     multiClip: vi.fn(async () => ({ url: "https://example.invalid/group.mp4", path: f.mp4 })),
     music: vi.fn(async () => ({ url: "https://example.invalid/music.mp3", path: f.mp3 })),

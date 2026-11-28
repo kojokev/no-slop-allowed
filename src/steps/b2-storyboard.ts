@@ -98,12 +98,10 @@ export async function storyboard(inputScript: Script, d: Dossier, p: Providers, 
   const generate = async (shot: Shot, n: number, tier: "draft" | "redo", fixes: string[] = [], styleRef?: string) => {
     const refs = [...(styleRef ? [{ url: styleRef, role: STYLE_REF }] : []), ...(shot.showsProduct ? productRefs : [])];
     const prompt = [refNote(refs.map((r) => r.role)), stillPrompt(shot, script, style, d, fixes)].filter(Boolean).join(" ");
-    const settled = await Promise.allSettled(
-      Array.from({ length: n }, (_, i) =>
-        p.media.still({ prompt, aspect: script.aspect, refs: refs.length ? refs.map((r) => r.url) : undefined, tier, salt: `${shot.id}-${tier}-${i}-${fixes.length}${styleRef ? "-h" : ""}` }, ctx),
-      ),
-    );
-    return settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+    const req = { prompt, aspect: script.aspect, refs: refs.length ? refs.map((r) => r.url) : undefined, tier, salt: `${shot.id}-${tier}-${fixes.length}${styleRef ? "-h" : ""}` };
+    // Several candidates come from one request: calls, not images, are what the account limit counts.
+    if (n > 1) return p.media.stills({ ...req, count: n }, ctx).catch(() => [] as Frame[]);
+    return p.media.still(req, ctx).then((x) => [x]).catch(() => [] as Frame[]);
   };
 
   /**

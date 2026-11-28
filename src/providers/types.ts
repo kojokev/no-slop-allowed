@@ -44,6 +44,8 @@ export type SttWord = { text: string; start: number; end: number };
 
 export interface Media {
   still(r: { prompt: string; aspect: Aspect; refs?: string[]; tier: "draft" | "redo"; salt?: string }, ctx: StepCtx): Promise<MediaOut>;
+  /** Several candidates from ONE request (the model's num_images): one account slot instead of `count`. */
+  stills(r: { prompt: string; aspect: Aspect; refs?: string[]; tier: "draft" | "redo"; salt?: string; count: number }, ctx: StepCtx): Promise<MediaOut[]>;
   clip(
     r: { imageUrl: string; prompt: string; aspect: Aspect; durationSec: number; tier: "primary" | "alternate"; salt?: string },
     ctx: StepCtx,

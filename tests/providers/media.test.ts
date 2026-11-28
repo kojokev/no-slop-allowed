@@ -87,3 +87,13 @@ describe("multiClip (spec §4.1)", () => {
     expect(input).toMatchObject({ image_urls: req.frames, prompt: "FULL", duration: 9, aspect_ratio: "9:16" });
   });
 });
+
+describe("stills: several candidates from one request", () => {
+  test("one fal call with num_images, every returned image downloaded", async () => {
+    subscribe.mockResolvedValueOnce({ data: { images: [{ url: "https://cdn/a.png" }, { url: "https://cdn/b.png" }] } });
+    const outs = await createMedia(loadConfig()).stills({ prompt: "p", aspect: "9:16", tier: "draft", count: 2 }, testCtx());
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe.mock.calls[0][1].input.num_images).toBe(2);
+    expect(outs.map((o) => o.url)).toEqual(["https://cdn/a.png", "https://cdn/b.png"]);
+  });
+});

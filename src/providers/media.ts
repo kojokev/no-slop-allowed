@@ -42,13 +42,13 @@ const out = async (url: string, ctx: StepCtx): Promise<MediaOut> => ({ url, path
  * Per-call inputs that each endpoint family names differently. Everything static (resolution, format,
  * voice…) comes from the role's `params` in config, which override these but never the per-call fields.
  */
-function stillCall(role: Role, r: { prompt: string; aspect: Aspect; refs?: string[] }) {
+function stillCall(role: Role, r: { prompt: string; aspect: Aspect; refs?: string[]; count?: number }) {
   if (role.endpoint.startsWith("google/nano-banana")) {
-    return { num_images: 1, ...role.params, prompt: r.prompt, image_urls: r.refs ?? [], aspect_ratio: r.aspect };
+    return { ...role.params, num_images: clamp(r.count ?? 1, 1, 4), prompt: r.prompt, image_urls: r.refs ?? [], aspect_ratio: r.aspect };
   }
   // Seedream: exact pixel size; all four aspects fall inside its 0.92–4.6 MP window.
   return {
-    num_images: 1,
+    num_images: clamp(r.count ?? 1, 1, 6),
     ...role.params,
     prompt: r.prompt,
     image_size: ASPECT_SIZE[r.aspect],
@@ -100,6 +100,14 @@ export function createMedia(config: Config): Media {
       const url = data.images?.[0]?.url;
       if (!url) throw new Error(`${role.endpoint} returned no image`);
       return out(url, ctx);
+    },
+
+    async stills(r, ctx) {
+      const role = r.refs?.length ? (r.tier === "redo" ? m.still.redo : m.still.draft) : m.still.t2i;
+      const data = await falCall<{ images: FalFile[] }>(role.endpoint, stillCall(role, r), ctx, { salt: r.salt, timeoutMs: role.timeoutMs });
+      const urls = (data.images ?? []).map((i) => i.url).filter(Boolean);
+      if (urls.length === 0) throw new Error(`${role.endpoint} returned no image`);
+      return Promise.all(urls.map((u) => out(u, ctx)));
     },
 
     async clip(r, ctx) {
