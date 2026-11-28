@@ -128,7 +128,10 @@ export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b:
   const valid = panels.filter((x): x is NonNullable<typeof x> => !!x);
 
   const scored = concepts.map((c) => {
-    const js = valid.map((v) => v.byId.get(c.id)).filter((j): j is z.infer<typeof Judgment> => !!j);
+    const js = valid.flatMap((v) => {
+      const j = v.byId.get(c.id);
+      return j ? [j] : [];
+    });
     const criteria = [...new Set(js.flatMap((j) => Object.keys(j.scores)))];
     const scores = Object.fromEntries(criteria.map((k) => [k, avg(js.map((j) => j.scores[k]?.score).filter((x): x is number => x !== undefined))]));
     return {

@@ -24,9 +24,10 @@ export async function angles(d: Dossier, b: Brief, p: Providers, ctx: StepCtx, c
   );
   const byId = new Map(judged.judgments.map((j) => [j.angleId, j]));
   const scored = drafts.angles
-    .map((a) => ({ a, j: byId.get(a.id) }))
-    .filter((x): x is { a: Angle; j: z.infer<typeof Judgment> } => !!x.j)
-    .map(({ a, j }) => ({ a, mean: meanScore(j), pass: judgePass(j, config.thresholds.pass), hard: j.hardFails.length > 0 }))
+    .flatMap((a) => {
+      const j = byId.get(a.id);
+      return j ? [{ a, mean: meanScore(j), pass: judgePass(j, config.thresholds.pass), hard: j.hardFails.length > 0 }] : [];
+    })
     .sort((x, y) => y.mean - x.mean);
   const passing = scored.filter((s) => s.pass);
   const keep = passing.length >= config.loops.anglesKeptMin ? passing : scored.filter((s) => !s.hard).slice(0, config.loops.anglesKeptMin);
