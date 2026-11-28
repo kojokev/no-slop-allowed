@@ -1,13 +1,20 @@
 /**
  * S1 Research (spec §7): three bounded calls run in parallel (site facts, web voices, asset labels),
- * so the step can't wander. Empty slots become `gaps` that later steps steer around.
+ * so the step can't wander. Research covers the company as a whole, not one product or campaign (prompts/research.ts). Empty slots become `gaps` that later steps steer around.
  */
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { z } from "zod";
 import { type Brief, type Dossier, Dossier as DossierSchema } from "../core/types";
-import { HOUSE_RULES } from "../prompts/common";
+import {
+  ASSET_LABELS_SYSTEM,
+  assetLabelsUser,
+  COMPANY_FACTS_SYSTEM,
+  COMPANY_VOICES_SYSTEM,
+  companyFactsUser,
+  companyVoicesUser,
+} from "../prompts/research";
 import type { Providers, StepCtx } from "../providers/types";
 import { fetchSite, type Site } from "../research/site";
 
@@ -77,13 +84,12 @@ export async function research(brief: Brief, p: Providers, ctx: StepCtx, opts: {
   // A JavaScript-only site returns almost no visible text: treat it as missing and research the product on the web.
   const thinSite = !site.ok || site.text.trim().length < 500;
   const gaps: string[] = thinSite ? ["site"] : [];
-  const about = `Product: ${brief.name}\nURL: ${brief.url ?? "none"}\nBrief: ${brief.description}${brief.objective ? `\nObjective: ${brief.objective}` : ""}`;
 
   const productBrand = p.llm
     .json(
       {
-        system: `You are a meticulous brand researcher. Extract only facts supported by the material; never invent specs or prices. ${HOUSE_RULES}`,
-        user: `${about}\n\nSite text${site.ok ? "" : " (site unreachable — use the brief and your own reliable knowledge, and keep facts conservative)"}:\n${site.text || "(none)"}\n\nSite colours (most used first): ${site.colors.join(", ") || "unknown"}\nSite fonts: ${site.fonts.join(", ") || "unknown"}\n\nReturn: what it is in one sentence; at least 5 specific features (concrete, not marketing claims); numbers (specs, sizes, prices, counts); what makes it physically or functionally distinctive; brand palette as hex (pick 3–5 that define the brand, from the site colours when available); brand fonts; tagline if any; 3–5 tone words; 2–4 short copy samples in the brand's own voice.`,
+        system: COMPANY_FACTS_SYSTEM,
+        user: companyFactsUser(brief, site, thinSite),
         schema: ProductBrand,
         schemaName: "product_brand",
         webSearch: thinSite,
@@ -95,8 +101,8 @@ export async function research(brief: Brief, p: Providers, ctx: StepCtx, opts: {
   const audienceVoices = p.llm
     .json(
       {
-        system: `You research how real people talk about a product. Use web search. Only report quotes you actually found, each with its source URL. ${HOUSE_RULES}`,
-        user: `${about}\n\nFind: who it is for and 3–5 specific moments in their day or life when it shows up; at least 3 real user quotes from reviews, Reddit or forums (short, verbatim, with source URL); and 4–6 clichés that ads in this category always use (so we can avoid them).`,
+        system: COMPANY_VOICES_SYSTEM,
+        user: companyVoicesUser(brief),
         schema: AudienceVoices,
         schemaName: "audience_voices",
         webSearch: true,
@@ -111,8 +117,8 @@ export async function research(brief: Brief, p: Providers, ctx: StepCtx, opts: {
     const res = await p.llm
       .json(
         {
-          system: "You label brand images for a video team. Be strict about reference quality.",
-          user: `Product: ${brief.name}. For each image (in order, index from 0), give its kind (product = the actual product clearly visible; ui = app/website interface; logo; other), a one-line description, and usableAsReference = true only if it is a clean, well-lit, unobstructed view that an image model could use to reproduce the product or interface faithfully. Alt texts: ${files.map((f, i) => `${i}: ${f.alt || "-"}`).join(" | ")}`,
+          system: ASSET_LABELS_SYSTEM,
+          user: assetLabelsUser(brief, files.map((f) => f.alt)),
           schema: AssetLabels,
           schemaName: "asset_labels",
           images: files.map((f) => ({ path: f.path })),
