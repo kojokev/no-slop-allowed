@@ -98,3 +98,22 @@ describe("fetchSite picture sources", () => {
     expect(urls).not.toContain(`${base}/img/hero2_4096.webp`);
   });
 });
+
+describe("research on a JavaScript-only site", () => {
+  test("almost no visible text counts as a site gap and turns on web search for product facts", async () => {
+    const thin = createServer((_req, res) => res.writeHead(200, { "content-type": "text/html" }).end("<html><body><div id=root></div><script>app()</script></body></html>"));
+    await new Promise<void>((r) => thin.listen(0, "127.0.0.1", r));
+    const port = (thin.address() as { port: number }).port;
+    const seen: { schemaName: string; webSearch?: boolean }[] = [];
+    const p = fakeProviders({
+      product_brand: (r) => { seen.push(r as never); return handlers.product_brand(); },
+      audience_voices: handlers.audience_voices,
+      asset_labels: handlers.asset_labels,
+    });
+    const brief = { slug: "x", path: "x.md", name: "Thin", url: `http://127.0.0.1:${port}/`, description: "An app.", constraints: {} };
+    const d = await research(brief, p, testCtx(), { assetsDir: mkdtempSync(join(tmpdir(), "a-")), minImageBytes: 0 });
+    thin.close();
+    expect(d.gaps).toContain("site");
+    expect(seen[0].webSearch).toBe(true);
+  });
+});

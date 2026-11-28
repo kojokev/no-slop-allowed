@@ -74,7 +74,9 @@ async function downloadImages(site: Site, dir: string, minBytes: number): Promis
 
 export async function research(brief: Brief, p: Providers, ctx: StepCtx, opts: { assetsDir: string; minImageBytes?: number }): Promise<Dossier> {
   const site: Site = brief.url ? await fetchSite(brief.url) : { ok: false, text: "", images: [], colors: [], fonts: [] };
-  const gaps: string[] = site.ok ? [] : ["site"];
+  // A JavaScript-only site returns almost no visible text: treat it as missing and research the product on the web.
+  const thinSite = !site.ok || site.text.trim().length < 500;
+  const gaps: string[] = thinSite ? ["site"] : [];
   const about = `Product: ${brief.name}\nURL: ${brief.url ?? "none"}\nBrief: ${brief.description}${brief.objective ? `\nObjective: ${brief.objective}` : ""}`;
 
   const productBrand = p.llm
@@ -84,6 +86,7 @@ export async function research(brief: Brief, p: Providers, ctx: StepCtx, opts: {
         user: `${about}\n\nSite text${site.ok ? "" : " (site unreachable — use the brief and your own reliable knowledge, and keep facts conservative)"}:\n${site.text || "(none)"}\n\nSite colours (most used first): ${site.colors.join(", ") || "unknown"}\nSite fonts: ${site.fonts.join(", ") || "unknown"}\n\nReturn: what it is in one sentence; at least 5 specific features (concrete, not marketing claims); numbers (specs, sizes, prices, counts); what makes it physically or functionally distinctive; brand palette as hex (pick 3–5 that define the brand, from the site colours when available); brand fonts; tagline if any; 3–5 tone words; 2–4 short copy samples in the brand's own voice.`,
         schema: ProductBrand,
         schemaName: "product_brand",
+        webSearch: thinSite,
       },
       ctx,
     )

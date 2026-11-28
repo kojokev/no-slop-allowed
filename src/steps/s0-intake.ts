@@ -5,15 +5,19 @@ import { z } from "zod";
 import { Brief, FormatId } from "../core/types";
 import type { Providers, StepCtx } from "../providers/types";
 
+/** Only explicit platform or format names bind a format; generic words ("short", "how it works") never do. */
 const CHANNELS: [RegExp, FormatId][] = [
-  [/linked\s*in/i, "linkedin"],
-  [/tik\s*tok|reels?\b|shorts?\b|instagram/i, "tiktok"],
-  [/youtube|tv\b|cinema|brand film/i, "brand_film"],
-  [/explainer|how[- ]it[- ]works|tutorial/i, "explainer"],
-  [/teaser|launch tease/i, "teaser"],
+  [/\blinked\s*in\b/i, "linkedin"],
+  [/\btik\s*tok\b|\binstagram\b|\breels\b|\byoutube shorts\b/i, "tiktok"],
+  [/\byoutube\b|\btv (ad|spot|commercial)\b|\bcinema\b|\bbrand film\b/i, "brand_film"],
+  [/\bexplainer\b/i, "explainer"],
+  [/\bteaser\b/i, "teaser"],
 ];
 
-const KEY_LINE = /^\s*(objective|goal|channel|platform|format|length|duration|cta|call to action|audience|url)\s*:\s*(.+)$/i;
+const KEY_LINE = /^\s*(objective|goal|channel|platform|format|length|duration|cta|call to action|audience|url|website|site|link)\s*:\s*(.+)$/i;
+const URL_KEYS = new Set(["url", "website", "site", "link"]);
+/** Markdown emphasis around keys ("**Objective:**") must not hide them. */
+const plain = (line: string) => line.replace(/\*\*|__/g, "");
 
 export function channelFormat(text: string): FormatId | undefined {
   return CHANNELS.find(([re]) => re.test(text))?.[1];
@@ -37,7 +41,7 @@ export function parseBrief(md: string): Parsed {
   let extraStructure = false;
   for (const line of lines) {
     if (line === title) continue;
-    const m = line.match(KEY_LINE);
+    const m = plain(line).match(KEY_LINE);
     if (m) {
       fields[m[1].toLowerCase()] = m[2].trim();
       continue;
@@ -45,7 +49,7 @@ export function parseBrief(md: string): Parsed {
     if (/^#{1,6}\s+/.test(line) || /^\s*[-*]\s+\w+\s*:/.test(line)) extraStructure = true;
     body.push(line);
   }
-  const url = fields.url?.match(/https?:\/\/\S+/)?.[0];
+  const url = md.match(/https?:\/\/[^\s<>()\[\]"'`]+/)?.[0]?.replace(/[.,;:!?]+$/, "");
   const objective = fields.objective ?? fields.goal;
   const channelText = [fields.channel, fields.platform, fields.format, objective].filter(Boolean).join(" ");
   const lengthSec = Number((fields.length ?? fields.duration ?? "").match(/(\d+)\s*(s|sec|second)/i)?.[1]) || undefined;
@@ -55,8 +59,9 @@ export function parseBrief(md: string): Parsed {
     ...(fields.cta ?? fields["call to action"] ? { cta: fields.cta ?? fields["call to action"] } : {}),
     ...(fields.audience ? { audience: fields.audience } : {}),
   };
-  const known = new Set(["url"]);
-  const simple = !extraStructure && Object.keys(fields).every((k) => known.has(k));
+  // A platform named in prose ("we want a TikTok campaign") needs the extraction call to tell target channel from mention.
+  const prose = body.join(" ");
+  const simple = !extraStructure && Object.keys(fields).every((k) => URL_KEYS.has(k)) && !channelFormat(prose);
   return {
     name,
     url,

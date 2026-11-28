@@ -160,3 +160,17 @@ describe("one queue for every fal request", () => {
     setFalLimit(8);
   });
 });
+
+describe("image payloads", () => {
+  test("a large local image is sent as a downscaled JPEG", async () => {
+    const { execFileSync } = await import("node:child_process");
+    const dir = mkdtempSync(join(tmpdir(), "big-"));
+    const big = join(dir, "big.png");
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=3000x2000", "-frames:v", "1", big]);
+    fetchMock.mockResolvedValueOnce(reply('{"a":1}'));
+    await createLlm(loadConfig()).json({ system: "s", user: "u", schema: Schema, schemaName: "t", images: [{ path: big }] }, testCtx());
+    const url: string = JSON.parse(fetchMock.mock.calls[0][1].body).messages[1].content[1].image_url.url;
+    expect(url.startsWith("data:image/jpeg;base64,")).toBe(true);
+    expect(url.length).toBeLessThan(900_000);
+  });
+});

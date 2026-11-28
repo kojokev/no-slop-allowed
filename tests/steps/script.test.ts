@@ -62,3 +62,14 @@ describe("code scene fields", () => {
     expect(out.script.shots[2].codeScene).toEqual({ component: "kinetic_type", props: { lines: ["loops: 347", "songs: 0"] } });
   });
 });
+
+describe("brief call to action", () => {
+  test("a CTA stated in the brief always reaches the end card", async () => {
+    const p = fakeProviders({ script_draft: () => draft("EP-133 K.O. II"), script_judge: pass });
+    const out = await writeScript(concept, dossier(), brief({ constraints: { cta: "Pre-order at teenage.engineering" } }), p, testCtx(), {
+      config: loadConfig(),
+      cards: { formats: loadFormatCards(), styles: loadStyleCards() },
+    });
+    expect(out.script.endCard.cta).toBe("Pre-order at teenage.engineering");
+  });
+});

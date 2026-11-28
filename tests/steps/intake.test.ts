@@ -39,3 +39,29 @@ describe("intake resilience", () => {
     expect(b.description).toContain("field engineers");
   });
 });
+
+describe("parseBrief edge cases", () => {
+  test("markdown emphasis around a key still binds the channel", async () => {
+    const { parseBrief } = await import("../../src/steps/s0-intake");
+    expect(parseBrief("# X\n\n**Objective:** Launch video for LinkedIn\n\nText.").constraints.format).toBe("linkedin");
+  });
+
+  test("generic words do not pick a format", async () => {
+    const { parseBrief } = await import("../../src/steps/s0-intake");
+    expect(parseBrief("# X\n\nObjective: A short, punchy promo\n\nText.").constraints.format).toBeUndefined();
+    expect(parseBrief("# X\n\nObjective: show how it works\n\nText.").constraints.format).toBeUndefined();
+    expect(parseBrief("# X\n\nObjective: a showreel for investors\n\nText.").constraints.format).toBeUndefined();
+  });
+
+  test("the first URL anywhere is taken, without trailing punctuation", async () => {
+    const { parseBrief } = await import("../../src/steps/s0-intake");
+    expect(parseBrief("# X\n\nWebsite: https://x.example/a\n\nText.").url).toBe("https://x.example/a");
+    expect(parseBrief("# X\n\nSee <https://y.example>.\n").url).toBe("https://y.example");
+  });
+
+  test("a platform named in prose sends the brief through extraction instead of the fast path", async () => {
+    const { parseBrief } = await import("../../src/steps/s0-intake");
+    expect(parseBrief("# X\n\nURL: https://x.example\n\nWe want a TikTok campaign for students.").simple).toBe(false);
+    expect(parseBrief("# X\n\nURL: https://x.example\n\nA calm notes app.").simple).toBe(true);
+  });
+});

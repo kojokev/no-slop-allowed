@@ -1,5 +1,9 @@
-import { readFile } from "node:fs/promises";
-import { extname } from "node:path";
+import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { z } from "zod";
 import type { Config } from "../config";
 import { backoffMs, deadlineMs, falCall, falLimiter, isRetryable, sleep } from "./fal";
@@ -7,10 +11,30 @@ import { type ImageInput, type Llm, LlmJsonError, type LlmJsonRequest, type LlmV
 
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
 
+const run = promisify(execFile);
+const IMG_CACHE = join(tmpdir(), "nsa-img");
+
+/**
+ * Local images go to the model as JPEGs no larger than 1568 px on the long side: full-size stills
+ * (3–5 MB PNG each) push a multi-image judge call over the provider's request size limit.
+ */
+export async function prepareImage(path: string, maxSide = 1568): Promise<string> {
+  const st = await stat(path);
+  const out = join(IMG_CACHE, `${createHash("sha256").update(`${path}:${st.mtimeMs}:${st.size}:${maxSide}`).digest("hex").slice(0, 24)}.jpg`);
+  try {
+    await stat(out);
+  } catch {
+    await mkdir(IMG_CACHE, { recursive: true });
+    await run("ffmpeg", ["-v", "error", "-y", "-i", path, "-vf", `scale='min(${maxSide},iw)':'min(${maxSide},ih)':force_original_aspect_ratio=decrease`, "-frames:v", "1", "-q:v", "4", out]);
+  }
+  return out;
+}
+
 async function imagePart(img: ImageInput) {
   if ("url" in img) return { type: "image_url", image_url: { url: img.url } };
-  const mime = MIME[extname(img.path).toLowerCase()] ?? "image/png";
-  const b64 = (await readFile(img.path)).toString("base64");
+  const jpg = await prepareImage(img.path).catch(() => null);
+  const b64 = (await readFile(jpg ?? img.path)).toString("base64");
+  const mime = jpg ? "image/jpeg" : (MIME[img.path.slice(img.path.lastIndexOf(".")).toLowerCase()] ?? "image/png");
   return { type: "image_url", image_url: { url: `data:${mime};base64,${b64}` } };
 }
 

@@ -84,7 +84,8 @@ export async function writeScript(
       const props = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
       return { ...shot, codeScene: { component, props } };
     });
-    const s = Script.parse({ ...x, shots, conceptId: concept.id, format: format.id, aspect: format.aspect, durationSec: 0 });
+    const endCard = b.constraints.cta ? { ...x.endCard, cta: b.constraints.cta } : x.endCard;
+    const s = Script.parse({ ...x, endCard, shots, conceptId: concept.id, format: format.id, aspect: format.aspect, durationSec: 0 });
     return { ...s, durationSec: scriptTotalSec(s, endCardSec) };
   };
 
