@@ -202,6 +202,8 @@ export const Timeline = z.object({
   musicUrl: z.string().optional(),
   voUrl: z.string().optional(),
   voStartSec: z.number().optional(),
+  voDurationSec: z.number().optional(),
+  mix: z.object({ musicVolume: z.number(), duckedVolume: z.number() }).optional(),
   endCard: z.object({
     line: z.string(),
     cta: z.string().optional(),
