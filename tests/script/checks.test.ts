@@ -1,0 +1,59 @@
+import { describe, expect, test } from "vitest";
+import { loadFormatCards } from "../../src/cards/load";
+import type { Script } from "../../src/core/types";
+import { checkScript } from "../../src/script/checks";
+import { dossier } from "../helpers/dossier";
+
+const card = loadFormatCards().tiktok;
+const shot = (id: string, durationSec: number, extra: Partial<Script["shots"][number]> = {}) => ({
+  id, durationSec, see: "x", camera: "static", method: "ai_video" as const, showsProduct: false, transition: "cut", ...extra,
+});
+const script = (over: Partial<Script> = {}): Script => ({
+  conceptId: "c1", format: "tiktok", aspect: "9:16", durationSec: 15,
+  beats: [{ label: "hook", text: "x" }], vo: "Meet the EP-133. Make a beat on the bus.",
+  music: { mood: "lofi", bpm: 90, lengthSec: 16 },
+  styleRules: { palette: { bg: "#111", fg: "#fff", accent: "#f50" }, lighting: "x", lens: "x", texture: "x", typeTreatment: "x" },
+  fontFamily: "Inter",
+  shots: [shot("s1", 2), shot("s2", 3), shot("s3", 3), shot("s4", 2.5), shot("s5", 2.5)],
+  altHookShotId: "s2",
+  endCard: { line: "EP-133 K.O. II", cta: "teenage.engineering" },
+  ...over,
+});
+const opts = { endCardSec: 2 };
+
+describe("checkScript", () => {
+  test("a valid script has no problems", () => {
+    expect(checkScript(script(), card, dossier(), "EP-133 K.O. II", opts)).toEqual([]);
+  });
+
+  test("a 30s tiktok against a 15s target flags duration", () => {
+    const s = script({ shots: Array.from({ length: 10 }, (_, i) => shot(`s${i}`, 2.8)), altHookShotId: "s1" });
+    expect(checkScript(s, card, dossier(), "EP-133 K.O. II", opts).join(" ")).toContain("duration");
+  });
+
+  test("a 4s shot in tiktok flags maxShotSec", () => {
+    const s = script({ shots: [shot("s1", 4), shot("s2", 3), shot("s3", 3), shot("s4", 3)], altHookShotId: "s2" });
+    expect(checkScript(s, card, dossier(), "EP-133 K.O. II", opts).join(" ")).toContain("maxShotSec");
+  });
+
+  test("a missing brand flags brand", () => {
+    const s = script({ vo: "Make a beat on the bus.", endCard: { line: "Make noise." } });
+    expect(checkScript(s, card, dossier(), "EP-133 K.O. II", opts).join(" ")).toContain("brand");
+  });
+
+  test("a code scene without its component flags code_scene; a real_asset without a usable asset flags real_asset", () => {
+    const s = script({ shots: [shot("s1", 2, { method: "code_scene" }), shot("s2", 3, { method: "real_asset", assetRef: "/nope.png" }), shot("s3", 3), shot("s4", 3), shot("s5", 2)] });
+    const problems = checkScript(s, card, dossier(), "EP-133 K.O. II", opts).join(" ");
+    expect(problems).toContain("code_scene");
+    expect(problems).toContain("real_asset");
+  });
+
+  test("too many voiceover words for the length flags vo", () => {
+    const s = script({ vo: `EP-133 ${"word ".repeat(60)}` });
+    expect(checkScript(s, card, dossier(), "EP-133 K.O. II", opts).join(" ")).toContain("vo");
+  });
+
+  test("an unknown altHookShotId is flagged", () => {
+    expect(checkScript(script({ altHookShotId: "zz" }), card, dossier(), "EP-133 K.O. II", opts).join(" ")).toContain("altHookShotId");
+  });
+});

@@ -75,6 +75,7 @@ export const ConfigSchema = z.object({
   }),
   render: z.object({
     animaticScale: z.number().positive().max(1),
+    endCardSec: z.number().positive(),
     loudness: z.object({ I: z.number(), TP: z.number(), LRA: z.number() }),
     musicVolume: z.number().min(0).max(1),
     musicDuckedVolume: z.number().min(0).max(1),

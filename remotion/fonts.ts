@@ -11,10 +11,12 @@ import { loadFont as spaceGrotesk } from "@remotion/google-fonts/SpaceGrotesk";
 import { loadFont as syne } from "@remotion/google-fonts/Syne";
 import { loadFont as workSans } from "@remotion/google-fonts/WorkSans";
 
+import type { FontFamily } from "../src/core/fonts";
+
 type Loader = (style?: string, opts?: { weights?: string[]; subsets?: string[] }) => { fontFamily: string };
 
 /** The fonts a script may pick from (closest match to the brand's own font). */
-const FONTS: Record<string, { load: Loader; weights: string[] }> = {
+const FONTS: Record<FontFamily, { load: Loader; weights: string[] }> = {
   Inter: { load: inter as Loader, weights: ["400", "700", "900"] },
   "Space Grotesk": { load: spaceGrotesk as Loader, weights: ["400", "700"] },
   "DM Serif Display": { load: dmSerifDisplay as Loader, weights: ["400"] },
@@ -29,13 +31,12 @@ const FONTS: Record<string, { load: Loader; weights: string[] }> = {
   "Instrument Serif": { load: instrumentSerif as Loader, weights: ["400"] },
 };
 
-export const FONT_FAMILIES = Object.keys(FONTS);
 
 const loaded = new Map<string, string>();
 
 /** Loads one family (latin, its own weights) once per render and returns the CSS family name. */
 export function brandFont(family: string): string {
-  const name = FONTS[family] ? family : "Inter";
+  const name = (family in FONTS ? family : "Inter") as FontFamily;
   const hit = loaded.get(name);
   if (hit) return hit;
   const { load, weights } = FONTS[name];

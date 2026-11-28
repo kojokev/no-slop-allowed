@@ -74,6 +74,7 @@
   },
   "render": {
     "animaticScale": 0.5,
+    "endCardSec": 2,
     "loudness": { "I": -14, "TP": -1.5, "LRA": 11 },
     "musicVolume": 0.8,
     "musicDuckedVolume": 0.35
