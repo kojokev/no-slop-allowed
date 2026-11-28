@@ -127,3 +127,43 @@ describe("trace hygiene", () => {
     expect(trace.steps.find((s: { name: string }) => s.name === "P2.rank").stage).toBe("portfolio");
   });
 });
+
+describe("branch resilience", () => {
+  test("a script writer that always fails still yields every video (type-only script, not an emergency card)", async () => {
+    const h = { ...handlers(), script_draft: () => { throw new Error("429"); } };
+    const { o } = opts();
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", { ...o, providers: fakeProviders(h as never) });
+    expect(summary.videos).toHaveLength(2);
+    const trace = JSON.parse(readFileSync(join(dirname(dirname(summary.videos[0].path)), "traces.json"), "utf8"));
+    expect(trace.steps.some((s: { name: string }) => s.name === "branch.emergency")).toBe(false);
+    expect(trace.steps.some((s: { decision?: string }) => s.decision?.includes("type-only script"))).toBe(true);
+  });
+
+  test("a failing edit render ships the stills cut instead of failing the branch", async () => {
+    const failingCut = {
+      ...render,
+      renderTimeline: vi.fn(async (t: unknown, out: string) => {
+        if (out.endsWith("cutA.raw.mp4")) throw new Error("chrome crashed");
+        return render.renderTimeline(t, out);
+      }),
+    };
+    const { o } = opts({ render: failingCut });
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    expect(summary.videos).toHaveLength(2);
+    const trace = JSON.parse(readFileSync(join(dirname(dirname(summary.videos[0].path)), "traces.json"), "utf8"));
+    expect(trace.steps.some((s: { name: string }) => s.name === "branch.emergency")).toBe(false);
+  });
+
+  test("the watchdog delivers N videos when branches hang", async () => {
+    const base = loadConfig({ profile: "dev" });
+    const cfg = deepMerge(base as never, { run: { watchdogMs: 2500 } }) as Config;
+    const hanging = fakeProviders(handlers() as never, { media: { still: vi.fn(() => new Promise<never>(() => {})) } });
+    const { o } = opts({ providers: hanging }, cfg);
+    const t0 = Date.now();
+    const summary = await runBrief("tests/fixtures/brief-nourl.md", o);
+    expect(summary.videos).toHaveLength(2);
+    expect(Date.now() - t0).toBeLessThan(30_000);
+    const trace = JSON.parse(readFileSync(join(dirname(dirname(summary.videos[0].path)), "traces.json"), "utf8"));
+    expect(trace.steps.some((s: { decision?: string }) => s.decision?.startsWith("watchdog"))).toBe(true);
+  });
+});

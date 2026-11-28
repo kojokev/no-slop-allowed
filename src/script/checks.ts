@@ -43,3 +43,50 @@ export function checkScript(s: Script, card: FormatCard, d: Dossier, brandName: 
   if (!s.shots.some((x) => x.id === s.altHookShotId)) problems.push(`altHookShotId: "${s.altHookShotId}" is not a shot id`);
   return problems;
 }
+
+const truncateWords = (text: string, max: number) => {
+  if (text.length <= max) return text;
+  const cut = text.slice(0, max + 1);
+  const at = cut.lastIndexOf(" ");
+  return (at > max * 0.5 ? cut.slice(0, at) : text.slice(0, max)).trim();
+};
+
+/**
+ * Deterministic repair for a script the critique loop couldn't fix in time (spec §7 B1 gate):
+ * fixes every mechanical problem checkScript reports, without another model call.
+ */
+export function repairScript(s: Script, card: FormatCard, d: Dossier, brandName: string, o: { endCardSec: number; targetSec?: number }): Script {
+  const target = (o.targetSec ?? card.lengthSec[0]) - o.endCardSec;
+  const clamp = (x: number) => Math.min(card.maxShotSec, Math.max(0.8, x));
+  let shots = s.shots.map((x) => {
+    let shot = { ...x, ...(x.overlay ? { overlay: truncateWords(x.overlay, 60) } : {}) };
+    if (shot.method === "real_asset" && !d.assets.some((a) => a.path === shot.assetRef && a.usableAsReference)) {
+      const { assetRef: _drop, ...rest } = shot;
+      shot = { ...rest, method: "ai_video" as const };
+    }
+    if (shot.method === "code_scene" && !shot.codeScene) {
+      shot = { ...shot, codeScene: { component: "kinetic_type" as const, props: { lines: [shot.overlay ?? shot.see.split(/[.,;]/)[0].slice(0, 40)] } } };
+    }
+    return { ...shot, durationSec: clamp(shot.durationSec) };
+  });
+  // Scale to the target, re-clamp, then pad with type shots or trim from the end until it fits.
+  for (let i = 0; i < 3; i++) {
+    const sum = shots.reduce((a, x) => a + x.durationSec, 0);
+    shots = shots.map((x) => ({ ...x, durationSec: clamp((x.durationSec * target) / sum) }));
+  }
+  let sum = shots.reduce((a, x) => a + x.durationSec, 0);
+  let k = 1;
+  while (target - sum > 0.05) {
+    const dur = Math.max(0.8, Math.min(card.maxShotSec, target - sum));
+    shots.push({ id: `fill${k++}`, durationSec: dur, see: "brand line", camera: "static", method: "code_scene", showsProduct: false, transition: "cut", codeScene: { component: "kinetic_type", props: { lines: [s.endCard.line] } } });
+    sum += dur;
+  }
+  while (sum - target > target * 0.1 && shots.length > 1) sum -= shots.pop()!.durationSec;
+  const total = shots.reduce((a, x) => a + x.durationSec, 0) + o.endCardSec;
+  const maxWords = Math.floor(2.6 * total);
+  const vo = s.vo ? s.vo.trim().split(/\s+/).slice(0, maxWords).join(" ") : undefined;
+  const text = [vo ?? "", ...shots.map((x) => x.overlay ?? ""), s.endCard.line, s.endCard.cta ?? ""].join(" ").toLowerCase();
+  const endCard = brandTokens(brandName).some((t) => text.includes(t)) ? s.endCard : { ...s.endCard, line: brandName };
+  const altHookShotId = shots.some((x) => x.id === s.altHookShotId) ? s.altHookShotId : (shots[1] ?? shots[0]).id;
+  return { ...s, shots, vo, endCard, altHookShotId, durationSec: total };
+}

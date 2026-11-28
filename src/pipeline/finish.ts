@@ -9,15 +9,32 @@ import { brandLogo } from "../steps/b3-animatic";
 import { buildTimeline } from "../timeline/build";
 import type { FinishArgs } from "./branch";
 
+/** The animatic's timeline at full resolution: what a branch ships when production can't run. */
+export async function stillsFinal(a: FinishArgs, why: string) {
+  const { deps, sb, dir } = a;
+  const t = buildTimeline(sb.script, { frames: sb.frames }, { logoUrl: brandLogo(deps.dossier) }, deps.config);
+  return { finalPath: await deps.render.renderTimeline(t, join(dir, "final.mp4")), score: sb.boardScore, result: null, usedFallbacks: [`stills_only:${why}`] };
+}
+
 export async function productionFinish(a: FinishArgs) {
+  try {
+    return await produceEditReview(a);
+  } catch (err) {
+    const c = a.ctx("B5.fallback");
+    c.step.set({ decision: `fallback: stills final after ${err instanceof Error ? err.message : String(err)}`.slice(0, 400) });
+    c.step.end();
+    return stillsFinal(a, "production_failed");
+  }
+}
+
+async function produceEditReview(a: FinishArgs) {
   const { deps, sb, dir } = a;
   const c = a.ctx("B4.production");
   c.clock.startStep("production");
   if (c.clock.shouldFallback("production")) {
     c.step.set({ decision: "fallback:clock — stills final" });
     c.step.end();
-    const t = buildTimeline(sb.script, { frames: sb.frames }, { logoUrl: brandLogo(deps.dossier) }, deps.config);
-    return { finalPath: await deps.render.renderTimeline(t, join(dir, "final.mp4")), score: sb.boardScore, result: null, usedFallbacks: ["stills_only:clock"] };
+    return stillsFinal(a, "clock");
   }
   const prod = await produce(sb.script, sb.frames, deps.dossier, deps.p, c, { config: deps.config, captions: deps.cards.formats[sb.script.format].captions });
   c.step.end();

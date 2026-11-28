@@ -23,7 +23,7 @@ import { research } from "../steps/s1-research";
 import { angles as writeAngles } from "../steps/s2-angles";
 import { conceptPool, planSlots } from "../steps/s3-concepts";
 import { selectStep } from "../steps/s4-select";
-import { type BranchDeps, runBranch } from "./branch";
+import { type BranchDeps, rescueBranch, runBranch } from "./branch";
 import { type Renderer, remotionRenderer } from "./render";
 
 export type RunOpts = {
@@ -106,10 +106,31 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
   };
 
   const deps: BranchDeps = { p, config, cards, render, tracer, clock, seed, workDir: paths.work, dev, runRoot: runDir, brief, dossier, barrier, crossCheck, finish: o.finish };
-  const results = await Promise.all(selected.map((concept, i) => runBranch(i + 1, concept, deps)));
+  // Branches settle independently; a watchdog rescues whatever hasn't finished by config.run.watchdogMs.
+  const finished = new Map<number, Awaited<ReturnType<typeof runBranch>>>();
+  const branches = selected.map((concept, i) => runBranch(i + 1, concept, deps).then((r) => (finished.set(i + 1, r), r)));
+  const watchdogIn = Math.max(0, config.run.watchdogMs - clock.elapsed());
+  let timer: NodeJS.Timeout | undefined;
+  const fired = await Promise.race([
+    Promise.allSettled(branches).then(() => false),
+    new Promise<boolean>((r) => {
+      timer = setTimeout(() => r(true), watchdogIn);
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+  if (fired) {
+    const w = ctx("watchdog", "portfolio");
+    w.step.set({ decision: `watchdog: ${selected.length - finished.size} of ${selected.length} branches unfinished at ${Math.round(clock.elapsed() / 1000)}s` });
+    w.step.end();
+  }
+  const results = (
+    await Promise.all(
+      selected.map((concept, i) => finished.get(i + 1) ?? rescueBranch(i + 1, concept, deps, fired ? "watchdog" : "branch_failed").catch(() => null)),
+    )
+  ).filter((r): r is NonNullable<typeof r> => !!r);
 
   const rc = ctx("P2.rank", "portfolio");
-  const ranked = await rank(results, p, rc, paths.work);
+  const ranked = await rank(results, p, rc, paths.work, { judge: !fired && !clock.pastHardCap() });
   rc.step.end();
   return deliver(ranked.ordered, ranked.topPick, { runDir, runId, briefSlug: slug, tracer, concepts: selected, historyDir });
 }

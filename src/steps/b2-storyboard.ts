@@ -34,8 +34,9 @@ const FramesJudged = z.object({
 
 type Deps = { config: Config; cards: Cards; render: Renderer; branchDir: string; styleId: StyleId };
 
-export async function storyboard(script: Script, d: Dossier, p: Providers, ctx: StepCtx, deps: Deps): Promise<StoryboardResult> {
+export async function storyboard(inputScript: Script, d: Dossier, p: Providers, ctx: StepCtx, deps: Deps): Promise<StoryboardResult> {
   const { config, cards, render, branchDir } = deps;
+  let script = inputScript;
   const style = cards.styles[deps.styleId];
   const fallback = ctx.clock.shouldFallback("storyboard");
   const product = d.assets.filter((a) => a.kind === "product" && a.usableAsReference && a.url);
@@ -129,6 +130,30 @@ export async function storyboard(script: Script, d: Dossier, p: Providers, ctx: 
   );
   if (drafts.size) await judgeAll(drafts);
 
+  // Shots that got no frame at all (e.g. a stills outage) switch now, so the board can always be built.
+  const switched: string[] = [];
+  const switchShot = (shot: Shot): Shot => {
+    switched.push(shot.id);
+    const photo = shot.showsProduct ? product[0] : undefined;
+    if (photo) {
+      frames[shot.id] = { url: photo.url, path: photo.path };
+      return { ...shot, method: "real_asset" as const, assetRef: photo.path };
+    }
+    delete frames[shot.id];
+    const line = shot.overlay ?? shot.see.split(/[.,;]/)[0].slice(0, 36);
+    return { ...shot, method: "code_scene" as const, codeScene: { component: "kinetic_type" as const, props: { lines: [line] } } };
+  };
+  const renderCode = async (shot: Shot) => {
+    const t = buildTimeline({ ...script, shots: [shot] }, { frames: {} }, {}, config);
+    frames[shot.id] = { path: await render.renderFrame(t, Math.round((shot.durationSec * 30) / 2), join(branchDir, "board", `${shot.id}.png`)) };
+  };
+  script = { ...script, shots: await Promise.all(script.shots.map(async (shot) => {
+    if (shot.method !== "ai_video" || frames[shot.id]) return shot;
+    const next = switchShot(shot);
+    if (next.method === "code_scene") await renderCode(next).catch(() => undefined);
+    return next;
+  })) };
+
   const sheet = () => contactSheet(script.shots.map((s) => frames[s.id]?.path).filter((x): x is string => !!x), join(branchDir, "storyboard.png"), { cols: 4, tileWidth: 320 });
   let boardPath = await sheet();
   let boardScore = 0;
@@ -176,22 +201,17 @@ export async function storyboard(script: Script, d: Dossier, p: Providers, ctx: 
     if (redos) boardPath = await sheet();
   }
 
-  // Shots with no frame, or still hard-failing: switch to a real photo or a type card (spec §7 B2 fallback).
-  const switched: string[] = [];
-  const shots = script.shots.map((shot) => {
-    const bad = shot.method === "ai_video" && (!frames[shot.id] || (results[shot.id]?.hardFails.length ?? 0) > 0);
-    if (!bad) return shot;
-    switched.push(shot.id);
-    const photo = shot.showsProduct ? product[0] : undefined;
-    if (photo) {
-      frames[shot.id] = { url: photo.url, path: photo.path };
-      return { ...shot, method: "real_asset" as const, assetRef: photo.path };
-    }
-    delete frames[shot.id];
-    const line = shot.overlay ?? shot.see.split(/[.,;]/)[0].slice(0, 36);
-    return { ...shot, method: "code_scene" as const, codeScene: { component: "kinetic_type" as const, props: { lines: [line] } } };
-  });
-  if (switched.length) boardPath = await sheet().catch(() => boardPath);
+  // Shots still hard-failing after redos: switch to a real photo or a type card (spec §7 B2 fallback).
+  const before = switched.length;
+  const shots = await Promise.all(
+    script.shots.map(async (shot) => {
+      if (!(shot.method === "ai_video" && (results[shot.id]?.hardFails.length ?? 0) > 0)) return shot;
+      const next = switchShot(shot);
+      if (next.method === "code_scene") await renderCode(next).catch(() => undefined);
+      return next;
+    }),
+  );
+  if (switched.length > before) boardPath = await sheet().catch(() => boardPath);
 
   const decision = fallback ? "fallback:clock" : `board ${boardScore.toFixed(2)}; redo rounds ${redos}; switched ${switched.join(",") || "none"}`;
   ctx.step.set({ outputs: { frames: Object.keys(frames).length, boardPath }, decision });

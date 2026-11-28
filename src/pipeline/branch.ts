@@ -1,4 +1,5 @@
 /** One video, end to end (spec §5 branches): script → storyboard → P1 → animatic → production → edit → review. */
+import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Config } from "../config";
@@ -78,7 +79,7 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     const verdict = await deps.crossCheck(boards).catch(() => ({ restyle: null, reason: "" }));
     if (verdict.restyle === n && !clock.shouldFallback("storyboard")) {
       const c = ctx("P1.restyle");
-      script = await restyle(script, verdict.reason, deps.p, c);
+      script = await restyle(script, verdict.reason, deps.p, c).catch(() => script);
       c.step.set({ decision: "restyled after cross-board check" });
       c.step.end();
       await writeJson(join(dir, "script.json"), Script, script);
@@ -110,8 +111,39 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     return result;
   } catch (err) {
     if (!arrived) deps.barrier.withdraw();
+    const rescued = await rescueBranch(n, concept, deps, `error: ${err instanceof Error ? err.message : String(err)}`.slice(0, 200)).catch(() => null);
+    if (rescued) return rescued;
     return emergency(n, concept, dir, deps, ctx, err);
   }
+}
+
+/** Best artifact already on disk for a branch: finished result > storyboard stills > animatic. */
+export async function rescueBranch(n: number, concept: Concept, deps: BranchDeps, why: string): Promise<BranchResult> {
+  const dir = join(deps.runRoot, "branches", `${n}-${concept.tags.style}`);
+  const done = await readJson(join(dir, "result.json"), BranchResultSchema);
+  if (done) return done;
+  const c = deps.tracer.step("branch.rescue", { stage: "branch", branch: n });
+  const base = { branch: n, conceptId: concept.id, slug: concept.tags.style, idea: concept.idea, format: concept.tags.format, style: concept.tags.style, result: null };
+  const sb = await readJson(join(dir, "storyboard.json"), StoryboardResult);
+  if (sb) {
+    try {
+      const t = buildTimeline(sb.script, { frames: sb.frames }, { logoUrl: brandLogo(deps.dossier) }, deps.config);
+      const finalPath = await deps.render.renderTimeline(t, join(dir, "rescue.mp4"));
+      c.set({ decision: `${why}: stills from storyboard` });
+      c.end();
+      return { ...base, finalPath, storyboardPath: sb.boardPath, score: sb.boardScore, usedFallbacks: [`${why}:stills`] };
+    } catch {
+      /* fall through */
+    }
+  }
+  if (existsSync(join(dir, "animatic.mp4"))) {
+    c.set({ decision: `${why}: animatic` });
+    c.end();
+    return { ...base, finalPath: join(dir, "animatic.mp4"), score: sb?.boardScore ?? 0, usedFallbacks: [`${why}:animatic`] };
+  }
+  c.set({ decision: `${why}: emergency type card` });
+  c.end();
+  return emergency(n, concept, dir, deps, (name) => ({ step: deps.tracer.step(name, { stage: "branch", branch: n }), clock: deps.clock, seed: deps.seed, workDir: deps.workDir, dev: deps.dev }), new Error(why));
 }
 
 /** Last resort so a run always delivers N videos: the concept's hook as kinetic type plus the end card. */

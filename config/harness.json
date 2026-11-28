@@ -4,6 +4,7 @@
     "defaultCount": 3,
     "targetMs": 720000,
     "hardCapMs": 900000,
+    "watchdogMs": 990000,
     "fps": 30
   },
   "budgets": {

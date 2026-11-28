@@ -7,9 +7,19 @@ import type { Providers, StepCtx } from "../providers/types";
 
 const Pick = z.object({ topPick: z.number().int(), reason: z.string() });
 
-export async function rank(results: BranchResult[], p: Providers, ctx: StepCtx, workDir: string): Promise<{ ordered: BranchResult[]; topPick: number; reason: string }> {
+export async function rank(
+  results: BranchResult[],
+  p: Providers,
+  ctx: StepCtx,
+  workDir: string,
+  opts: { judge?: boolean } = {},
+): Promise<{ ordered: BranchResult[]; topPick: number; reason: string }> {
   const ordered = [...results].sort((a, b) => b.score - a.score);
   if (ordered.length < 2) return { ordered, topPick: ordered[0]?.branch ?? 1, reason: "single video" };
+  if (opts.judge === false) {
+    ctx.step.set({ decision: "ranked by score only (past the deadline)" });
+    return { ordered, topPick: ordered[0].branch, reason: "highest score (no time for a judge)" };
+  }
   const sheets = await Promise.all(
     ordered.map(async (r) => contactSheet(await sampleFrames(r.finalPath, 8, join(workDir, "rank", `${r.branch}`)), join(workDir, "rank", `${r.branch}.png`), { cols: 4, tileWidth: 240 })),
   ).catch(() => null);

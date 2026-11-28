@@ -9,7 +9,8 @@ import { judgmentFor } from "../judges/schemas";
 import { dossierBlock } from "../prompts/angles";
 import { SCRIPT_SYSTEM, scriptText, scriptUser } from "../prompts/script";
 import type { Providers, StepCtx } from "../providers/types";
-import { checkScript, scriptTotalSec } from "../script/checks";
+import { checkScript, repairScript, scriptTotalSec } from "../script/checks";
+import { wrapLines } from "../timeline/build";
 import type { Cards } from "./s3-concepts";
 
 /** LLM-facing code scene: explicit fields (a free-form props record comes back empty). */
@@ -26,6 +27,37 @@ const Draft = Script.omit({ conceptId: true, format: true, aspect: true, duratio
   shots: z.array(ShotDraft),
 });
 type Draft = z.infer<typeof Draft>;
+
+/** Last-resort script: the concept's beats as kinetic type in the brand palette (code-rendered, always makeable). */
+export function typeOnlyScript(c: Concept, d: Dossier, b: Brief, format: Cards["formats"][keyof Cards["formats"]], endCardSec: number, targetSec: number): Script {
+  const beats = [c.hook, ...c.structure].filter(Boolean);
+  const shotsSec = targetSec - endCardSec;
+  const n = Math.max(beats.length, Math.ceil(shotsSec / format.maxShotSec));
+  const pal = d.brand.palette;
+  const shots = Array.from({ length: n }, (_, i) => ({
+    id: `s${i + 1}`,
+    durationSec: shotsSec / n,
+    see: beats[i % beats.length],
+    camera: "static",
+    method: "code_scene" as const,
+    showsProduct: false,
+    transition: "cut",
+    codeScene: { component: "kinetic_type" as const, props: { lines: wrapLines([beats[i % beats.length]]).slice(0, 4) } },
+  }));
+  return {
+    conceptId: c.id,
+    format: format.id,
+    aspect: format.aspect,
+    durationSec: targetSec,
+    beats: beats.map((t, i) => ({ label: `beat ${i + 1}`, text: t })),
+    music: { mood: "minimal, confident, modern", bpm: 100, lengthSec: targetSec + 1 },
+    styleRules: { palette: { bg: pal[1] ?? "#111111", fg: pal[2] ?? "#f5f0e6", accent: pal[0] ?? "#ff5a1f" }, lighting: "n/a", lens: "n/a", texture: "flat", typeTreatment: "kinetic" },
+    fontFamily: "Inter",
+    shots,
+    altHookShotId: shots[1]?.id ?? shots[0].id,
+    endCard: { line: b.name, ...(b.constraints.cta ? { cta: b.constraints.cta } : {}) },
+  };
+}
 
 export async function writeScript(
   concept: Concept,
@@ -68,8 +100,17 @@ export async function writeScript(
     return problems.length ? { ...j, hardFails: [...j.hardFails, "mechanical_checks"], fixes: [...problems, ...j.fixes] } : j;
   };
 
+  let typeOnly = false;
+  const draft = () => p.llm.json({ system: SCRIPT_SYSTEM, user: brief, schema: Draft, schemaName: "script_draft" }, ctx).then(toScript);
   const out = await critiqueRevise<Script>({
-    initial: async () => toScript(await p.llm.json({ system: SCRIPT_SYSTEM, user: brief, schema: Draft, schemaName: "script_draft" }, ctx)),
+    // Retry a failed draft once, then fall back to a type-only script built from the concept's beats.
+    initial: () =>
+      draft()
+        .catch(() => draft())
+        .catch(() => {
+          typeOnly = true;
+          return typeOnlyScript(concept, d, b, format, endCardSec, targetSec);
+        }),
     judge,
     revise: async (s, r) =>
       toScript(
@@ -88,6 +129,10 @@ export async function writeScript(
     budgetKey: "script",
     threshold: deps.config.thresholds.pass,
   });
-  ctx.step.set({ outputs: { shots: out.best.shots.length, durationSec: out.best.durationSec }, scores: out.bestResult.scores, decision: `${out.exit} after ${out.attempts}` });
-  return { script: out.best, result: out.bestResult, exit: out.exit };
+  // The loop may end (rounds or clock) with mechanical problems left: repair them deterministically.
+  const problems = checkScript(out.best, format, d, b.name, { endCardSec, targetSec });
+  const script = problems.length ? repairScript(out.best, format, d, b.name, { endCardSec, targetSec }) : out.best;
+  const decision = [typeOnly ? "type-only script (draft failed)" : "", `${out.exit} after ${out.attempts}`, problems.length ? `repaired: ${problems.length} problems` : ""].filter(Boolean).join("; ");
+  ctx.step.set({ outputs: { shots: script.shots.length, durationSec: script.durationSec }, scores: out.bestResult.scores, decision });
+  return { script, result: out.bestResult, exit: out.exit };
 }

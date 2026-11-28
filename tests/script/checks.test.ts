@@ -57,3 +57,23 @@ describe("checkScript", () => {
     expect(checkScript(script({ altHookShotId: "zz" }), card, dossier(), "EP-133 K.O. II", opts).join(" ")).toContain("altHookShotId");
   });
 });
+
+describe("repairScript", () => {
+  test("turns a script that fails every mechanical check into one that passes", async () => {
+    const { repairScript } = await import("../../src/script/checks");
+    const bad = script({
+      vo: `make a beat ${"word ".repeat(80)}`,
+      shots: [
+        shot("s1", 6, { overlay: "x".repeat(90) }),
+        shot("s2", 9, { method: "real_asset", assetRef: "/nope.png" }),
+        shot("s3", 0.3, { method: "code_scene" }),
+        shot("s4", 7),
+      ],
+      altHookShotId: "zz",
+      endCard: { line: "Make noise." },
+    });
+    expect(checkScript(bad, card, dossier(), "EP-133 K.O. II", opts).length).toBeGreaterThan(3);
+    const fixed = repairScript(bad, card, dossier(), "EP-133 K.O. II", opts);
+    expect(checkScript(fixed, card, dossier(), "EP-133 K.O. II", opts)).toEqual([]);
+  });
+});
