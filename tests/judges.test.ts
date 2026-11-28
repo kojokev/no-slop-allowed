@@ -55,3 +55,26 @@ describe("anti-slop", () => {
     for (const w of ANTI_SLOP.copy) expect(block).toContain(w);
   });
 });
+
+describe("judgmentFor", () => {
+  test("names every rubric criterion as a required key so the model must score each one", async () => {
+    const { judgmentFor } = await import("../src/judges/schemas");
+    const { jsonSchemaFor } = await import("../src/providers/llm");
+    const json = jsonSchemaFor(judgmentFor("script")) as { properties: { scores: { properties: Record<string, unknown>; required: string[] } } };
+    const keys = RUBRICS.script.criteria.map((c) => c.id);
+    expect(Object.keys(json.properties.scores.properties).sort()).toEqual([...keys].sort());
+    expect([...json.properties.scores.required].sort()).toEqual([...keys].sort());
+  });
+
+  test("rejects a judgment that leaves a criterion out", async () => {
+    const { judgmentFor } = await import("../src/judges/schemas");
+    const partial = { scores: { hook: { score: 4, reason: "" } }, hardFails: [], fixes: [] };
+    expect(judgmentFor("script").safeParse(partial).success).toBe(false);
+  });
+
+  test("accepts custom criteria lists", async () => {
+    const { judgmentSchema } = await import("../src/judges/schemas");
+    const ok = judgmentSchema(["product_fidelity"]).safeParse({ scores: { product_fidelity: { score: 5, reason: "same" } }, hardFails: [], fixes: [] });
+    expect(ok.success).toBe(true);
+  });
+});

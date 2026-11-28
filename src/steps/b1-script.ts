@@ -5,7 +5,7 @@ import { FONT_FAMILIES } from "../core/fonts";
 import { critiqueRevise } from "../core/loop";
 import { type Brief, type Concept, type Dossier, type JudgeResult, Script } from "../core/types";
 import { rubricText } from "../judges/rubrics";
-import { Judgment } from "../judges/schemas";
+import { judgmentFor } from "../judges/schemas";
 import { dossierBlock } from "../prompts/angles";
 import { SCRIPT_SYSTEM, scriptText, scriptUser } from "../prompts/script";
 import type { Providers, StepCtx } from "../providers/types";
@@ -41,7 +41,7 @@ export async function writeScript(
       {
         system: "You are a demanding creative director reviewing a shot list before production.",
         user: `${dossierText}\n\nCONCEPT: ${concept.idea}\nHOOK: ${concept.hook}\n\n${scriptText(s)}\n\n${rubricText("script")}`,
-        schema: Judgment,
+        schema: judgmentFor("script"),
         schemaName: "script_judge",
       },
       ctx,

@@ -6,7 +6,7 @@ import { type Rng, sample, shuffle } from "../core/rng";
 import { type Angle, type Brief, Concept, ConceptTags, type Dossier, type FormatId, type ScoredConcept, type StyleId } from "../core/types";
 import type { HistoryRun } from "../history/history";
 import { meanScore, rubricText } from "../judges/rubrics";
-import { Judgment } from "../judges/schemas";
+import { judgmentFor } from "../judges/schemas";
 import { dossierBlock } from "../prompts/angles";
 import { CONCEPTS_SYSTEM, conceptsUser, PERSONAS, panelUser } from "../prompts/concepts";
 import type { Providers, StepCtx } from "../providers/types";
@@ -63,7 +63,7 @@ export function planSlots(
 
 const Draft = Concept.omit({ id: true, provocations: true }).extend({ tags: ConceptTags.partial().extend({ angle: z.string() }) });
 const Drafts = z.object({ concepts: z.array(Draft) });
-const Panel = z.object({ judgments: z.array(Judgment.extend({ conceptId: z.string() })) });
+const Panel = z.object({ judgments: z.array(judgmentFor("concept").extend({ conceptId: z.string() })) });
 
 type PoolOpts = { cards: Cards; provocations: string[]; history: HistoryRun[]; rng: Rng; config: Config; idOffset?: number };
 

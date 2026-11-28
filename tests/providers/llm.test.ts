@@ -114,3 +114,17 @@ describe("llm.json concurrency limit", () => {
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
+
+describe("jsonSchemaFor", () => {
+  test("strips keywords Anthropic structured outputs reject, at any depth", async () => {
+    const { jsonSchemaFor } = await import("../../src/providers/llm");
+    const s = z.object({
+      scores: z.record(z.string(), z.object({ score: z.number().min(1).max(5), reason: z.string().max(200) })),
+      pair: z.array(z.number().int()).length(2),
+    });
+    const json = JSON.stringify(jsonSchemaFor(s));
+    for (const k of ["propertyNames", "minimum", "maximum", "maxLength", "minLength", "maxItems", "$schema"]) expect(json).not.toContain(`"${k}"`);
+    expect(json).not.toMatch(/"minItems":\s*[2-9]/);
+    expect(json).toContain('"additionalProperties"');
+  });
+});

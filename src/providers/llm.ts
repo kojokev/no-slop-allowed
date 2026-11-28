@@ -15,10 +15,24 @@ async function imagePart(img: ImageInput) {
   return { type: "image_url", image_url: { url: `data:${mime};base64,${b64}` } };
 }
 
-/** JSON Schema for response_format, without the $schema marker some providers reject. */
+/** Keywords Anthropic structured outputs reject; zod still enforces them when the reply is parsed. */
+const UNSUPPORTED = new Set(["$schema", "propertyNames", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength", "maxItems", "pattern"]);
+
+function stripUnsupported(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(stripUnsupported);
+  if (!node || typeof node !== "object") return node;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node as Record<string, unknown>)) {
+    if (UNSUPPORTED.has(k)) continue;
+    if (k === "minItems" && typeof v === "number" && v > 1) continue;
+    out[k] = stripUnsupported(v);
+  }
+  return out;
+}
+
+/** JSON Schema for response_format, reduced to what the provider accepts. */
 export function jsonSchemaFor(schema: z.ZodType<unknown>): Record<string, unknown> {
-  const { $schema: _drop, ...rest } = z.toJSONSchema(schema) as Record<string, unknown>;
-  return rest;
+  return stripUnsupported(z.toJSONSchema(schema)) as Record<string, unknown>;
 }
 
 /** Pulls the first JSON object or array out of a prose or fenced reply. */

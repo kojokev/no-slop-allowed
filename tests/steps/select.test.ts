@@ -7,6 +7,7 @@ import { selectStep } from "../../src/steps/s4-select";
 import { fakeProviders } from "../fakes";
 import { testCtx } from "../helpers/ctx";
 import { brief, dossier } from "../helpers/dossier";
+import { fullJudgment } from "../helpers/judge";
 
 const sc = (id: string, quality: number, style: string, format: string, angle: string): ScoredConcept => ({
   id, idea: `idea ${id}`, hook: "h", structure: ["b"], whyThisBrand: "w", needs: [], risks: [], provocations: [],
@@ -49,9 +50,7 @@ describe("selectStep", () => {
       concepts_panel: (r) => ({
         judgments: [...r.user.matchAll(/^(c\d+) \[/gm)].map((m) => ({
           conceptId: m[1],
-          scores: { hook: { score: 4, reason: "" }, specificity: { score: 4, reason: "" } },
-          hardFails: [],
-          fixes: [],
+          ...fullJudgment("concept", 4),
         })),
       }),
       same_idea: () => ({ pairs: [] }),

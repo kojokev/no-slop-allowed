@@ -3,12 +3,12 @@ import { z } from "zod";
 import type { Config } from "../config";
 import { Angle, type Brief, type Dossier } from "../core/types";
 import { judgePass, meanScore, rubricText } from "../judges/rubrics";
-import { Judgment } from "../judges/schemas";
+import { judgmentFor } from "../judges/schemas";
 import { ANGLES_SYSTEM, anglesUser, dossierBlock } from "../prompts/angles";
 import type { Providers, StepCtx } from "../providers/types";
 
 const Drafts = z.object({ angles: z.array(Angle) });
-const Judged = z.object({ judgments: z.array(Judgment.extend({ angleId: z.string() })) });
+const Judged = z.object({ judgments: z.array(judgmentFor("angle").extend({ angleId: z.string() })) });
 
 export async function angles(d: Dossier, b: Brief, p: Providers, ctx: StepCtx, config: Config): Promise<Angle[]> {
   const n = config.loops.anglesGenerated;

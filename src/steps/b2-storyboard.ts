@@ -5,7 +5,7 @@ import type { Config } from "../config";
 import { rankScore } from "../core/loop";
 import { type Dossier, type JudgeResult, Script, type Shot, type StyleId } from "../core/types";
 import { judgePass, meanScore, rubricText } from "../judges/rubrics";
-import { Judgment } from "../judges/schemas";
+import { judgmentFor } from "../judges/schemas";
 import { contactSheet } from "../media/ffmpeg";
 import type { Renderer } from "../pipeline/render";
 import { boardJudgeUser, frameJudgeUser, stillPrompt } from "../prompts/storyboard";
@@ -26,8 +26,8 @@ export const StoryboardResult = z.object({
 });
 export type StoryboardResult = z.infer<typeof StoryboardResult>;
 
-const FrameJudged = z.object({ candidates: z.array(Judgment.extend({ index: z.number().int() })) });
-const BoardJudged = Judgment.extend({ failingShots: z.array(z.string()) });
+const FrameJudged = z.object({ candidates: z.array(judgmentFor("frame").extend({ index: z.number().int() })) });
+const BoardJudged = judgmentFor("board").extend({ failingShots: z.array(z.string()) });
 
 type Deps = { config: Config; cards: Cards; render: Renderer; branchDir: string; styleId: StyleId };
 
