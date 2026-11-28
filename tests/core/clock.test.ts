@@ -74,3 +74,21 @@ describe("RunClock.fork", () => {
     expect(b.elapsed()).toBe(120);
   });
 });
+
+describe("RunClock deadline helpers", () => {
+  test("remaining counts down to the hard cap", () => {
+    let t = 0;
+    const c = new RunClock({ budgets: { research: 100 }, targetMs: 200, hardCapMs: 300, now: () => t });
+    t = 120;
+    expect(c.remaining()).toBe(180);
+  });
+
+  test("ensureStarted starts a step budget only once", () => {
+    let t = 0;
+    const c = new RunClock({ budgets: { concepts: 100 }, targetMs: 200, hardCapMs: 300, now: () => t });
+    c.ensureStarted("concepts");
+    t = 60;
+    c.ensureStarted("concepts");
+    expect(c.stepRemaining("concepts")).toBe(40);
+  });
+});

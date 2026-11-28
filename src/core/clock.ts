@@ -45,6 +45,16 @@ export class RunClock {
     this.stepStarts.set(key, this.now());
   }
 
+  /** Starts a budget the first time only (several steps can share one budget, e.g. S2–S4 share "concepts"). */
+  ensureStarted(key: BudgetKey): void {
+    if (!this.stepStarts.has(key)) this.startStep(key);
+  }
+
+  /** Milliseconds left before the hard cap (negative once past it). */
+  remaining(): number {
+    return this.hardCapMs - this.elapsed();
+  }
+
   stepRemaining(key: BudgetKey): number {
     const budget = this.budgets[key] ?? 0;
     const started = this.stepStarts.get(key);

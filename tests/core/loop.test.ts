@@ -129,3 +129,20 @@ describe("retryThenFallback", () => {
     expect(out).toMatchObject({ result: "ok-ish", usedFallback: false, exit: "accepted" });
   });
 });
+
+describe("retryThenFallback when the judge is unavailable", () => {
+  test("accepts the first result unjudged instead of paying for more attempts", async () => {
+    let attempts = 0;
+    const out = await retryThenFallback({
+      attempts: [async () => `clip${++attempts}`, async () => `clip${++attempts}`],
+      check: async () => {
+        throw new Error("gemini down");
+      },
+      fallback: async () => "still",
+      clock: clock(),
+      budgetKey: "production",
+    });
+    expect(out).toMatchObject({ result: "clip1", usedFallback: false, exit: "accepted:unjudged" });
+    expect(attempts).toBe(1);
+  });
+});

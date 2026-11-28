@@ -55,6 +55,21 @@ describe("falCall", () => {
 
   test("times out a hung call and retries", async () => {
     subscribe.mockImplementationOnce(() => new Promise(() => {})).mockResolvedValueOnce({ data: { late: 1 } });
-    expect(await falCall("m/x", { p: 6 }, testCtx(), { timeoutMs: 20 })).toEqual({ late: 1 });
+    expect(await falCall("m/x", { p: 6 }, testCtx(), { timeoutMs: 20, minTimeoutMs: 10 })).toEqual({ late: 1 });
+  });
+});
+
+describe("falCall respects the run deadline", () => {
+  test("a hung call near the hard cap times out early and is not retried", async () => {
+    const { RunClock } = await import("../../src/core/clock");
+    const { loadConfig } = await import("../../src/config");
+    let t = 0;
+    const clock = new RunClock({ budgets: loadConfig().budgets, targetMs: 1000, hardCapMs: 1000, now: () => t + Date.now() * 0 });
+    t = 990; // 10ms left before the hard cap
+    subscribe.mockImplementation(() => new Promise(() => {}));
+    const started = Date.now();
+    await expect(falCall("m/x", { p: 7 }, testCtx({ clock }), { timeoutMs: 60_000, minTimeoutMs: 50 })).rejects.toThrow(/timed out/);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(subscribe).toHaveBeenCalledTimes(1);
   });
 });

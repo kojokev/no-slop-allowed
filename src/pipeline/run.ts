@@ -73,7 +73,7 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
       c.step.end();
       return hit;
     }
-    if (budget) clock.startStep(budget);
+    if (budget) clock.ensureStarted(budget);
     const out = await fn(c);
     await writeJson(paths.file(file), schema, out);
     c.step.end();

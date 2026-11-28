@@ -138,3 +138,25 @@ describe("llm.json roles", () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body).model).toBe("anthropic/claude-sonnet-5.5");
   });
 });
+
+describe("one queue for every fal request", () => {
+  test("LLM chat calls go through the shared fal limiter", async () => {
+    const { falLimiter } = await import("../../src/providers/fal");
+    let active = 0;
+    let peak = 0;
+    fetchMock.mockImplementation(async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 15));
+      active--;
+      return reply('{"a":1}');
+    });
+    const { setFalLimit } = await import("../../src/providers/fal");
+    setFalLimit(1);
+    const llm = createLlm(loadConfig());
+    await Promise.all([1, 2, 3].map(() => llm.json({ system: "s", user: "u", schema: Schema, schemaName: "t" }, testCtx())));
+    expect(peak).toBe(1);
+    expect(typeof falLimiter()).toBe("function");
+    setFalLimit(8);
+  });
+});

@@ -2,8 +2,7 @@ import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
 import { z } from "zod";
 import type { Config } from "../config";
-import { createLimiter, type Limiter } from "../core/limit";
-import { backoffMs, falCall, isRetryable, sleep } from "./fal";
+import { backoffMs, deadlineMs, falCall, falLimiter, isRetryable, sleep } from "./fal";
 import { type ImageInput, type Llm, LlmJsonError, type LlmJsonRequest, type LlmVideoRequest, type StepCtx } from "./types";
 
 const MIME: Record<string, string> = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
@@ -53,33 +52,32 @@ type ChatReply = {
 };
 
 /** 429s here are usually the account concurrency limit, so retries are patient (config.models.llm.retries). */
-async function postChat(url: string, body: Record<string, unknown>, timeoutMs: number, retries: number): Promise<ChatReply> {
+async function postChat(url: string, body: Record<string, unknown>, timeoutMs: number, retries: number, ctx: StepCtx): Promise<ChatReply> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const res = await fetch(url, {
-        method: "POST",
-        headers: { Authorization: `Key ${process.env.FAL_KEY ?? ""}`, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(timeoutMs),
+      // One account-wide queue: chat calls share the fal limiter with media jobs (the account limit covers both).
+      return await falLimiter()(async () => {
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { Authorization: `Key ${process.env.FAL_KEY ?? ""}`, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+          signal: AbortSignal.timeout(deadlineMs(ctx, timeoutMs)),
+        });
+        if (!res.ok) throw Object.assign(new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`), { status: res.status });
+        return (await res.json()) as ChatReply;
       });
-      if (!res.ok) throw Object.assign(new Error(`LLM HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`), { status: res.status });
-      return (await res.json()) as ChatReply;
     } catch (err) {
       lastErr = err;
-      if (!isRetryable(err) || attempt === retries) break;
+      if (!isRetryable(err) || attempt === retries || ctx.clock.remaining() < 15_000) break;
       await sleep(backoffMs(attempt));
     }
   }
   throw lastErr;
 }
 
-let sharedLimit: Limiter | null = null;
-
 export function createLlm(config: Config): Llm {
   const m = config.models.llm;
-  sharedLimit ??= createLimiter(config.limits.llm);
-  const limit = sharedLimit;
   return {
     async json<T>(r: LlmJsonRequest<T>, ctx: StepCtx): Promise<T> {
       const images = await Promise.all((r.images ?? []).map(imagePart));
@@ -94,8 +92,7 @@ export function createLlm(config: Config): Llm {
       return ctx.step.call(
         "llm.json",
         { model, schemaName: r.schemaName, system: r.system, user: r.user, images: images.length, webSearch: !!r.webSearch },
-        () =>
-          limit(async () => {
+        async () => {
             for (let attempt = 0; attempt < 2; attempt++) {
               const body: Record<string, unknown> = {
                 model,
@@ -104,7 +101,7 @@ export function createLlm(config: Config): Llm {
                 response_format: { type: "json_schema", json_schema: { name: r.schemaName, strict: false, schema } },
               };
               if (r.webSearch) body.plugins = [{ id: "web", max_results: m.webSearchResults }];
-              const reply = await postChat(m.chatUrl, body, m.timeoutMs, m.retries);
+              const reply = await postChat(m.chatUrl, body, m.timeoutMs, m.retries, ctx);
               if (reply.usage?.cost) ctx.step.addCost(reply.usage.cost);
               const choice = reply.choices?.[0];
               lastRaw = choice?.message?.content ?? "";
@@ -119,7 +116,7 @@ export function createLlm(config: Config): Llm {
               maxTokens *= 2;
             }
             throw new LlmJsonError(`${r.schemaName}: no schema-valid reply after 2 attempts`, lastRaw.slice(0, 2000));
-          }),
+        },
       );
     },
 

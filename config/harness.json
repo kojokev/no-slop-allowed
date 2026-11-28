@@ -1,5 +1,5 @@
 {
-  "$comment": "limits.llm = 2 matches the fal account concurrency limit seen on 2026-11-28 (raise it if fal raises the account limit). Every tunable value in the harness. Override per run with --config <file> (deep-merged; arrays replace) or a profile in config/profiles/. Endpoint input schemas: https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=<id>",
+  "$comment": "limits.fal = the fal ACCOUNT concurrency limit (2 on 2026-11-28; it covers LLM chat and media jobs together) — raise it when fal raises the account limit. Every tunable value in the harness. Override per run with --config <file> (deep-merged; arrays replace) or a profile in config/profiles/. Endpoint input schemas: https://fal.ai/api/openapi/queue/openapi.json?endpoint_id=<id>",
   "run": {
     "defaultCount": 3,
     "targetMs": 720000,
@@ -16,7 +16,7 @@
     "edit": 30000,
     "review": 60000
   },
-  "limits": { "fal": 8, "llm": 2, "render": 2 },
+  "limits": { "fal": 2, "render": 2 },
   "thresholds": {
     "pass": 4,
     "floor": 3.5,

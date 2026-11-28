@@ -78,7 +78,7 @@ export type RetryOpts<T> = {
 
 export async function retryThenFallback<T>(
   o: RetryOpts<T>,
-): Promise<{ result: T; usedFallback: boolean; exit: "pass" | "accepted" | "fallback" | "fallback:clock"; check?: JudgeResult }> {
+): Promise<{ result: T; usedFallback: boolean; exit: "pass" | "accepted" | "accepted:unjudged" | "fallback" | "fallback:clock"; check?: JudgeResult }> {
   let prev: JudgeResult | undefined;
   let best: { t: T; r: JudgeResult } | undefined;
   let clockOut = false;
@@ -93,7 +93,13 @@ export async function retryThenFallback<T>(
     } catch {
       continue;
     }
-    const r = await safeJudge(o.check, t);
+    let r: JudgeResult;
+    try {
+      r = await o.check(t);
+    } catch {
+      // The judge is unavailable, not the result bad: accept it rather than pay for more attempts.
+      return { result: t, usedFallback: false, exit: "accepted:unjudged" };
+    }
     if (judgePass(r, o.threshold)) return { result: t, usedFallback: false, exit: "pass", check: r };
     if (!best || rankScore(r) > rankScore(best.r)) best = { t, r };
     prev = r;

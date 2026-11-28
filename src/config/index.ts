@@ -30,7 +30,7 @@ export const ConfigSchema = z.object({
     edit: Ms,
     review: Ms,
   }),
-  limits: z.object({ fal: z.number().int().min(1), llm: z.number().int().min(1), render: z.number().int().min(1) }),
+  limits: z.object({ fal: z.number().int().min(1), render: z.number().int().min(1) }),
   thresholds: z.object({
     pass: z.number(),
     floor: z.number(),
