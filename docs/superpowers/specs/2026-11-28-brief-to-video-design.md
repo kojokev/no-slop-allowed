@@ -136,8 +136,9 @@ On exits 2 and 3 it keeps the **best-scoring attempt so far**, never simply the 
 For each step: kind · does · doesn't · input → output · gate (what must be true before the next step starts) · limits · fallback.
 
 ### S0 · Intake (run once + check)
-- **Does:** parses the brief markdown into `{name, url?, description, objective?}`. Creates the run folder, the run id and the seed, and starts the trace.
+- **Does:** parses the brief markdown into `{name, url?, description, objective?, constraints?}`. Creates the run folder, the run id and the seed, and starts the trace. A Claude extraction call handles briefs whose layout differs from the starter briefs. *Hard constraints* are anything the brief states explicitly: a channel or format, a length, a call to action, an audience. These are recorded in `constraints`.
 - **Doesn't:** interpret the brief or add creative direction.
+- **Brief constraints are binding (my call).** If the brief names a channel or format (e.g. "a LinkedIn launch video"), all N videos use it and the format-spread rule in §8 is switched off. Diversity then comes from angle, style, structure and tone. Anything implied rather than stated (e.g. "drive app installs") is a soft input to S2, not a hard constraint.
 - **Input → output:** `brief.md` → `brief.json`
 - **Gate:** the name and description are present.
 
@@ -232,6 +233,7 @@ For each step: kind · does · doesn't · input → output · gate (what must be
   - **instrumental music** generated to the target length
   - **voiceover** (TTS) if the script has one
 - **Doesn't:** change the plan.
+- **Code scenes are data, not code (my call).** `code_scene` shots are Remotion components from a fixed library (kinetic type, UI mock, end card, split screen, captions). The script fills them with structured props. Claude never writes code during a run, so nothing can fail to compile.
 - **Input → output:** board, script → `clips/`, `music.*`, `vo.*`
 - **Gate:**
   - **Clips:** the judge compares 3–5 frames sampled from the clip against the approved still: warping, morphing, product drift, flicker, extra limbs.
@@ -284,7 +286,13 @@ Diversity is built in at five points.
 4. **Hard constraints:**
    - no two picked concepts share a style
    - if N ≥ 3: at least 2 different formats and at least 2 different angles
-5. **If the constraints can't be met,** generate one more pool, aimed at the missing styles and formats. If they still can't be met, relax angles first, then formats. Style is never relaxed.
+5. **If the constraints can't be met,** generate one more pool, aimed at the missing styles and formats. If they still can't be met, relax the rules in this order (my call):
+   1. the angle-spread rule
+   2. the format-spread rule
+   3. the quality floor, lowered once to 3.0
+   4. as a last resort, allow a repeated style, but only if the two concepts differ in format, structure and angle
+
+   **The run always delivers N videos.** Each relaxation is logged in the trace.
 
 **3. Provocation deck (freshness across runs).** About 20 creative constraints, for example:
 - one continuous shot
@@ -301,6 +309,8 @@ Diversity is built in at five points.
 - a countdown
 
 Each concept-generation call draws 2–3 provocations with the run's seed and applies them to about half the pool. Different seeds lead to different idea spaces.
+
+**What `--seed` controls:** the provocation draws, the order of style and format cards in prompts, and the seeds passed to the image and video models. If it's omitted, a seed is generated at random and recorded in the trace. The call cache's key includes the seed, so a new seed always makes fresh calls, and re-running the same seed with `--resume` reuses the cache.
 
 **4. History (across runs).** Each brief has `outputs/.history/<brief-slug>.json`, which records every past run's concept ideas and tags. The concept generator is told "already made: do something else". S4 also measures difference against the last 2 runs' picks, at half weight. A small global count of styles used across briefs nudges a batch of briefs to spread its styles, so different briefs come out visually distinct.
 
@@ -370,6 +380,8 @@ Shots can mix methods within one video. A cinematic film can end on kinetic type
 
 - **Concurrency:** one shared limit on simultaneous fal calls across all branches and briefs, plus a separate limit for Remotion renders, which are CPU-bound. Starting values are left to the builder (§15).
 - **Cost:** grows roughly linearly with N. **Default `--count 3`.** Every fal and Claude call is cached by a hash of its inputs, so development reruns don't spend credits twice.
+- **Size of the hidden-brief run (my assumption):** 2 briefs at N=3 on this Mac. `SUBMISSION.md` has two hidden-brief rows. That's 6 branches and roughly 30 Remotion renders, which local rendering can handle with a render-concurrency limit. If the run is bigger, B5 renders one cut per branch instead of two. Cloud rendering is out of scope.
+- **Lengths:** scripts aim for the low end of each format's length range, so production fits its budget.
 
 ## 12. Outputs, traces and CLI
 
@@ -412,7 +424,9 @@ outputs/.history/<brief-slug>.json
   ]
 }
 ```
-Every Claude and fal call goes through one wrapper that writes its trace entry, so the trace can't drift out of step with what actually happened.
+Every Claude and fal call goes through one wrapper that writes its trace entry, so the trace can't drift out of step with what actually happened. The trace also keeps the singular `output_video` field from `traces.example.json`, pointing at the top pick, for compatibility with anything that reads the README's shape.
+
+**Parallel briefs:** the history files and the global style count are written under a file lock, so briefs running at the same time don't overwrite each other's entries.
 
 ## 13. Models
 
@@ -444,6 +458,8 @@ The order is set up so a submittable result exists from step 2 onward.
 8. **Hardening:** step budgets and the run clock, resume, concurrency limits; test on made-up briefs outside the starter categories (e.g. a charity, a B2B tool, a restaurant); run each brief twice and compare; a **timed rehearsal of the hidden-brief run** (several briefs in parallel, then commit, then fill in `SUBMISSION.md`).
 
 If time runs short, cut from the end of 7, then 6. Never cut 2 or 8's rehearsal.
+
+**Showing reusability (my call).** Judges may only look at the repo rather than re-running the harness. So the repo includes showcase runs, with every starter brief run at least twice, plus the committed `outputs/.history/`. `SUBMISSION.md` points to them as evidence of fresh results across runs. For judges who do re-run it, there's a setup check (`npm run doctor`) that verifies ffmpeg, Remotion's browser and the API keys. A clean machine with no history or cache must also work.
 
 ## 15. Left to the builder
 
