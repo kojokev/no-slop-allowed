@@ -15,9 +15,9 @@ Rules for shots:
 ${antiSlopBlock()}
 ${HOUSE_RULES}`;
 
-export const CODE_CATALOGUE = `CODE SCENE CATALOGUE (method "code_scene"):
-- kinetic_type: props { lines: string[] (1–4 lines, each ≤ 18 chars), align?: "left"|"center" } — big brand-font type, last line in the accent colour.
-- ui_mock: props { title: string, lines: string[] (2–6 lines of realistic in-product text), highlight?: number (index of the line that lights up) } — a product window that types itself.`;
+export const CODE_CATALOGUE = `CODE SCENE CATALOGUE (method "code_scene"; fill codeScene {component, lines, title?, highlight?, align?}):
+- kinetic_type: lines = 1–4 short lines (each ≤ 14 chars) of big brand-font type, last line in the accent colour; align "left" or "center". Put the words in lines, not in overlay.
+- ui_mock: title = window title; lines = 2–6 lines of realistic in-product text that type themselves; highlight = index of the line that lights up.`;
 
 export function scriptUser(c: Concept, d: Dossier, dossierText: string, format: FormatCard, style: StyleCard, targetSec: number, endCardSec: number): string {
   const assets = d.assets.filter((a) => a.usableAsReference);

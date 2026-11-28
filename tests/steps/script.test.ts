@@ -52,3 +52,13 @@ describe("writeScript", () => {
     expect(p.calls.json.filter((x) => x === "script_revise")).toHaveLength(1);
   });
 });
+
+describe("code scene fields", () => {
+  test("explicit kinetic_type lines from the model land in codeScene.props", async () => {
+    const d = draft("EP-133 K.O. II");
+    d.shots[2] = { ...d.shots[2], method: "code_scene", codeScene: { component: "kinetic_type", lines: ["loops: 347", "songs: 0"] } } as never;
+    const p = fakeProviders({ script_draft: () => d, script_judge: pass });
+    const out = await writeScript(concept, dossier(), brief(), p, testCtx(), { config: loadConfig(), cards: { formats: loadFormatCards(), styles: loadStyleCards() } });
+    expect(out.script.shots[2].codeScene).toEqual({ component: "kinetic_type", props: { lines: ["loops: 347", "songs: 0"] } });
+  });
+});

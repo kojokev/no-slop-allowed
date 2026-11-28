@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { Config } from "../config";
 import { FONT_FAMILIES } from "../core/fonts";
 import { critiqueRevise } from "../core/loop";
-import { type Brief, type Concept, type Dossier, type JudgeResult, Script } from "../core/types";
+import { type Brief, CODE_COMPONENTS, type Concept, type Dossier, type JudgeResult, Script, Shot } from "../core/types";
 import { rubricText } from "../judges/rubrics";
 import { judgmentFor } from "../judges/schemas";
 import { dossierBlock } from "../prompts/angles";
@@ -12,7 +12,19 @@ import type { Providers, StepCtx } from "../providers/types";
 import { checkScript, scriptTotalSec } from "../script/checks";
 import type { Cards } from "./s3-concepts";
 
-const Draft = Script.omit({ conceptId: true, format: true, aspect: true, durationSec: true }).extend({ fontFamily: z.enum(FONT_FAMILIES) });
+/** LLM-facing code scene: explicit fields (a free-form props record comes back empty). */
+const CodeSceneDraft = z.object({
+  component: z.enum(CODE_COMPONENTS),
+  lines: z.array(z.string()),
+  title: z.string().optional(),
+  highlight: z.number().int().optional(),
+  align: z.enum(["left", "center"]).optional(),
+});
+const ShotDraft = Shot.omit({ codeScene: true }).extend({ codeScene: CodeSceneDraft.optional() });
+const Draft = Script.omit({ conceptId: true, format: true, aspect: true, durationSec: true, shots: true }).extend({
+  fontFamily: z.enum(FONT_FAMILIES),
+  shots: z.array(ShotDraft),
+});
 type Draft = z.infer<typeof Draft>;
 
 export async function writeScript(
@@ -31,7 +43,13 @@ export async function writeScript(
   const brief = scriptUser(concept, d, dossierText, format, style, targetSec, endCardSec);
 
   const toScript = (x: Draft): Script => {
-    const s = Script.parse({ ...x, conceptId: concept.id, format: format.id, aspect: format.aspect, durationSec: 0 });
+    const shots = x.shots.map(({ codeScene, ...shot }) => {
+      if (!codeScene) return shot;
+      const { component, ...fields } = codeScene;
+      const props = Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined));
+      return { ...shot, codeScene: { component, props } };
+    });
+    const s = Script.parse({ ...x, shots, conceptId: concept.id, format: format.id, aspect: format.aspect, durationSec: 0 });
     return { ...s, durationSec: scriptTotalSec(s, endCardSec) };
   };
 

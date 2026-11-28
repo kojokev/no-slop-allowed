@@ -37,7 +37,7 @@ function handlers() {
       shots: [
         { id: "s1", durationSec: 3, see: "pads", camera: "push in", method: "ai_video", showsProduct: true, transition: "cut" },
         { id: "s2", durationSec: 3, see: "bus", camera: "pan left", method: "ai_video", showsProduct: false, transition: "cut" },
-        { id: "s3", durationSec: 3, see: "type", camera: "static", method: "code_scene", showsProduct: false, transition: "cut", codeScene: { component: "kinetic_type", props: { lines: ["Pocket", "Sampler"] } } },
+        { id: "s3", durationSec: 3, see: "type", camera: "static", method: "code_scene", showsProduct: false, transition: "cut", codeScene: { component: "kinetic_type", lines: ["Pocket", "Sampler"] } },
         { id: "s4", durationSec: 2.5, see: "hands", camera: "static", method: "ai_video", showsProduct: false, transition: "cut" },
         { id: "s5", durationSec: 1.5, see: "end", camera: "static", method: "ai_video", showsProduct: false, transition: "cut" },
       ],

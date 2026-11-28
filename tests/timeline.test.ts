@@ -36,3 +36,20 @@ describe("buildTimeline", () => {
     expect(["push_in", "pan_left", "pan_right", "pull_out"]).toContain(motionFor("static", 3));
   });
 });
+
+describe("kinetic type safety net", () => {
+  test("an empty kinetic_type scene takes its overlay as big wrapped lines and drops the duplicate overlay", () => {
+    const s = { ...script, shots: [{ id: "k1", durationSec: 2, see: "x", camera: "static", method: "code_scene" as const, showsProduct: false, transition: "cut", overlay: "the problem isn't ideas. it's endings.", codeScene: { component: "kinetic_type" as const, props: {} } }] };
+    const t = buildTimeline(s, { frames: {} }, {}, loadConfig());
+    expect(t.shots[0].code?.props.lines).toEqual(["the problem", "isn't ideas.", "it's endings."]);
+    expect(t.shots[0].overlay).toBeUndefined();
+  });
+});
+
+describe("wrapLines", () => {
+  test("wraps at word boundaries to a max width and keeps existing short lines", async () => {
+    const { wrapLines } = await import("../src/timeline/build");
+    expect(wrapLines(["loops: 347  songs: 0"], 14)).toEqual(["loops: 347", "songs: 0"]);
+    expect(wrapLines(["Pocket", "sampler"], 14)).toEqual(["Pocket", "sampler"]);
+  });
+});
