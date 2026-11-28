@@ -46,6 +46,8 @@
     "secondCut": true,
     "treatment": true,
     "panelMode": "combined",
+    "heroOptions": 2,
+    "productSheet": true,
     "multiShot": true,
     "clipGroupMaxSec": 15,
     "clipGroupMaxShots": 6

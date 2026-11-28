@@ -1,6 +1,6 @@
 /** One brief → N ranked videos + traces.json (spec §5): shared steps, N parallel branches, portfolio steps. */
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { z } from "zod";
 import { loadFormatCards, loadProvocations, loadStyleCards } from "../cards/load";
@@ -17,7 +17,9 @@ import { createProviders } from "../providers/media";
 import type { Providers, StepCtx } from "../providers/types";
 import { deliver } from "../steps/p3-deliver";
 import { rank } from "../steps/p2-rank";
-import { crossBoardCheck } from "../steps/p1-diversity";
+import { type Board, crossBoardCheck } from "../steps/p1-diversity";
+import { productSheet } from "../steps/b2a-refs";
+import { Frame } from "../steps/b2-storyboard";
 import { intake } from "../steps/s0-intake";
 import { research } from "../steps/s1-research";
 import { angles as writeAngles } from "../steps/s2-angles";
@@ -83,6 +85,23 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
 
   const brief = await cached("brief.json", Brief, "S0.intake", null, (c) => intake(briefPath, p, c));
   const dossier = await cached("dossier.json", Dossier, "S1.research", "research", (c) => research(brief, p, c, { assetsDir: join(runDir, "assets") }));
+  // B2a product sheet (spec §3.1): one per brief, made while angles and concepts are written; every branch waits for it.
+  const SheetFile = z.object({ sheet: Frame.nullable() });
+  const sheetP: Promise<Frame | null> = !config.loops.productSheet
+    ? Promise.resolve(null)
+    : (async () => {
+        const hit = await readJson(paths.file("product_sheet.json"), SheetFile);
+        if (hit) return hit.sheet;
+        const c = ctx("B2a.product_sheet");
+        const sheet = await productSheet(dossier, p, c, config.thresholds.pass).catch(() => null);
+        if (sheet) {
+          await mkdir(join(runDir, "refs"), { recursive: true });
+          await copyFile(sheet.path, join(runDir, "refs", "product_sheet.png")).catch(() => undefined);
+        }
+        await writeJson(paths.file("product_sheet.json"), SheetFile, { sheet });
+        c.step.end();
+        return sheet;
+      })().catch(() => null);
   const history = await readHistory(slug, historyDir);
   const styleCounts = await readStyleCounts(historyDir);
   const angleList = await cached("angles.json", z.array(Angle), "S2.angles", "concepts", (c) => writeAngles(dossier, brief, p, c, config));
@@ -97,9 +116,9 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
     return picks.map((concept, i) => ({ ...concept, persona: personas[i].id }));
   });
 
-  const barrier = new Barrier<{ boardPath: string }>(selected.length, Math.round(config.budgets.storyboard * 0.5));
+  const barrier = new Barrier<Board>(selected.length, Math.round(config.budgets.storyboard * 0.5));
   let check: Promise<{ restyle: number | null; reason: string }> | null = null;
-  const crossCheck = (boards: Map<number, { boardPath: string }>) => {
+  const crossCheck = (boards: Map<number, Board>) => {
     check ??= (async () => {
       const c = ctx("P1.cross_board", "portfolio");
       const r = await crossBoardCheck(boards, p, c, config).catch(() => ({ restyle: null, reason: "check failed" }));
@@ -109,7 +128,7 @@ export async function runBrief(briefPath: string, o: RunOpts): Promise<Summary> 
     return check;
   };
 
-  const deps: BranchDeps = { p, config, cards, render, tracer, clock, seed, workDir: paths.work, dev, runRoot: runDir, brief, dossier, barrier, crossCheck, finish: o.finish };
+  const deps: BranchDeps = { p, config, cards, render, tracer, clock, seed, workDir: paths.work, dev, runRoot: runDir, brief, dossier, barrier, crossCheck, productSheet: sheetP, finish: o.finish };
   // Branches settle independently; a watchdog rescues whatever hasn't finished by config.run.watchdogMs.
   const finished = new Map<number, Awaited<ReturnType<typeof runBranch>>>();
   const branches = selected.map((concept, i) => runBranch(i + 1, concept, deps).then((r) => (finished.set(i + 1, r), r)));

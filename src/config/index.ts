@@ -67,6 +67,10 @@ export const ConfigSchema = z.object({
     treatment: z.boolean(),
     /** "combined": one call where all three personas judge (fewer calls under the account limit); "separate": one call each. */
     panelMode: z.enum(["combined", "separate"]),
+    /** Hero frame options for the payoff shot (spec §3.2 says 3–4; 2 under the fal account limit); 0 turns the step off. */
+    heroOptions: z.number().int().min(0),
+    /** One checked product reference sheet per brief (spec §3.1). */
+    productSheet: z.boolean(),
     multiShot: z.boolean(),
     clipGroupMaxSec: z.number().int().min(3),
     clipGroupMaxShots: z.number().int().min(1),

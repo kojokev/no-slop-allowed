@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { loadConfig } from "../../src/config";
@@ -38,8 +38,9 @@ describe("storyboard", () => {
       },
       { media: { still } },
     );
+    const base = loadConfig();
     const out = await storyboard(script, dossier(), p, testCtx(), {
-      config: loadConfig(), cards: { formats: loadFormatCards(), styles: loadStyleCards() }, render, branchDir: mkdtempSync(join(tmpdir(), "sb-")), styleId: "ugc",
+      config: { ...base, loops: { ...base.loops, heroOptions: 0 } }, cards: { formats: loadFormatCards(), styles: loadStyleCards() }, render, branchDir: mkdtempSync(join(tmpdir(), "sb-")), styleId: "ugc",
     });
     expect(p.calls.json.filter((x) => x === "frames_judge")).toHaveLength(1);
     expect(p.calls.json).not.toContain("frame_judge");
@@ -67,5 +68,65 @@ describe("never-show list in prompts", () => {
     const s = { ...script, neverShow: ["rooftop producer", "neon studio"] };
     expect(stillPrompt(shot("s1"), s, loadStyleCards().cinematic, dossier())).toContain("rooftop producer");
     expect(clipPrompt(shot("s1"), s, [], "cinematic")).toContain("neon studio");
+  });
+});
+
+describe("hero frame (spec §3.2)", () => {
+  const cards = { formats: loadFormatCards(), styles: loadStyleCards() };
+  const recorder = () => {
+    let n = 0;
+    const calls: { prompt: string; refs?: string[] }[] = [];
+    const still = vi.fn(async (r: { prompt: string; refs?: string[] }) => {
+      calls.push(r);
+      return { url: `https://s/${++n}.png`, path: fixtureMedia().png };
+    });
+    return { still, calls };
+  };
+  const judges = {
+    hero_judge: () => ({ candidates: [{ index: 0, ...fullJudgment("frame", 3) }, { index: 1, ...fullJudgment("frame", 5) }] }),
+    frames_judge: () => ({ shots: [] }),
+    board_judge: () => ({ ...fullJudgment("board", 4), failingShots: [] }),
+  };
+
+  test("the payoff shot is drawn first; the chosen hero is the style reference for every other frame", async () => {
+    const { still, calls } = recorder();
+    const p = fakeProviders(judges, { media: { still } });
+    const dir = mkdtempSync(join(tmpdir(), "sb-"));
+    const out = await storyboard(script, dossier(), p, testCtx(), { config: loadConfig(), cards, render, branchDir: dir, styleId: "cinematic" });
+    const heroCount = loadConfig().loops.heroOptions;
+    expect(calls.slice(0, heroCount).every((c) => c.prompt.includes("scene s3"))).toBe(true);
+    expect(out.hero?.url).toBe("https://s/2.png");
+    expect(out.frames.s3.url).toBe("https://s/2.png");
+    expect(existsSync(join(dir, "board", "hero.png"))).toBe(true);
+    const rest = calls.slice(heroCount);
+    expect(rest.length).toBeGreaterThan(0);
+    for (const c of rest) {
+      expect(c.refs?.[0]).toBe("https://s/2.png");
+      expect(c.prompt).toMatch(/style reference/i);
+    }
+  });
+
+  test("product shots also get the checked product sheet as a reference", async () => {
+    const { still, calls } = recorder();
+    const p = fakeProviders(judges, { media: { still } });
+    await storyboard(script, dossier(), p, testCtx(), {
+      config: loadConfig(), cards, render, branchDir: mkdtempSync(join(tmpdir(), "sb-")), styleId: "cinematic",
+      productSheet: { url: "https://s/sheet.png", path: fixtureMedia().png },
+    });
+    const s1 = calls.filter((c) => c.prompt.includes("scene s1"));
+    expect(s1.length).toBeGreaterThan(0);
+    for (const c of s1) expect(c.refs).toContain("https://s/sheet.png");
+  });
+
+  test("with heroOptions 0 there is no hero step and no style reference", async () => {
+    const { still, calls } = recorder();
+    const p = fakeProviders(judges, { media: { still } });
+    const base = loadConfig();
+    const out = await storyboard(script, dossier(), p, testCtx(), {
+      config: { ...base, loops: { ...base.loops, heroOptions: 0 } }, cards, render, branchDir: mkdtempSync(join(tmpdir(), "sb-")), styleId: "cinematic",
+    });
+    expect(p.calls.json).not.toContain("hero_judge");
+    expect(out.hero).toBeUndefined();
+    expect(calls.filter((c) => c.prompt.includes("scene s2")).every((c) => !c.refs)).toBe(true);
   });
 });

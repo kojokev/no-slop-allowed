@@ -5,6 +5,8 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { Config } from "../config";
 import type { Barrier } from "../core/barrier";
+import type { Board } from "../steps/p1-diversity";
+import type { Frame } from "../steps/b2-storyboard";
 import type { RunClock } from "../core/clock";
 import { readJson, writeJson } from "../core/runfs";
 import type { Tracer } from "../core/trace";
@@ -34,8 +36,10 @@ export type BranchDeps = {
   runRoot: string;
   brief: Brief;
   dossier: Dossier;
-  barrier: Barrier<{ boardPath: string }>;
-  crossCheck: (boards: Map<number, { boardPath: string }>) => Promise<{ restyle: number | null; reason: string }>;
+  barrier: Barrier<Board>;
+  crossCheck: (boards: Map<number, Board>) => Promise<{ restyle: number | null; reason: string }>;
+  /** The brief's checked product sheet, shared by every branch (spec §3.1); null when there is none. */
+  productSheet?: Promise<Frame | null>;
   /** Production + edit + review (Tasks 10–11). Returns the final path, its score and fallbacks used. */
   finish?: (a: FinishArgs) => Promise<{ finalPath: string; score: number; result: BranchResult["result"]; usedFallbacks: string[] }>;
 };
@@ -80,7 +84,8 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     clock.startStep("storyboard");
     const board = async (s: Script, name: string) => {
       const c = ctx(name);
-      const r = await storyboard(s, deps.dossier, deps.p, c, { config: deps.config, cards: deps.cards, render: deps.render, branchDir: dir, styleId: concept.tags.style });
+      const sheet = deps.productSheet ? await deps.productSheet.catch(() => null) : null;
+      const r = await storyboard(s, deps.dossier, deps.p, c, { config: deps.config, cards: deps.cards, render: deps.render, branchDir: dir, styleId: concept.tags.style, productSheet: sheet, treatment });
       c.step.end();
       await writeJson(join(dir, "storyboard.json"), StoryboardResult, r);
       return r;
@@ -88,7 +93,8 @@ export async function runBranch(n: number, concept: Concept, deps: BranchDeps): 
     let sb = (await readJson(join(dir, "storyboard.json"), StoryboardResult)) ?? (await board(script, "B2.storyboard"));
 
     arrived = true;
-    const boards = await deps.barrier.arrive(n, { boardPath: sb.boardPath });
+    const heroPath = join(dir, "board", "hero.png");
+    const boards = await deps.barrier.arrive(n, { boardPath: sb.boardPath, ...(sb.hero && existsSync(heroPath) ? { heroPath } : {}) });
     const verdict = await deps.crossCheck(boards).catch(() => ({ restyle: null, reason: "" }));
     if (verdict.restyle === n && !clock.shouldFallback("storyboard")) {
       const c = ctx("P1.restyle");

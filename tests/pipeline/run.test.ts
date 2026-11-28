@@ -205,3 +205,43 @@ describe("personas and treatments in a run", () => {
     }
   });
 });
+
+describe("reference sheets and hero frames in a run (spec §3.1–3.2)", () => {
+  test("one checked product sheet per brief, used by every branch; each branch saves a hero frame; P1 sees the heroes", async () => {
+    const { o } = opts();
+    const first = await runBrief("tests/fixtures/brief-nourl.md", o);
+    const runDir = dirname(dirname(first.videos[0].path));
+    // Give the brief a usable product photo, then rerun the branches from the saved shared steps.
+    const { rmSync, writeFileSync, readdirSync } = await import("node:fs");
+    const dossier = JSON.parse(readFileSync(join(runDir, "dossier.json"), "utf8"));
+    dossier.assets = [{ path: fixtureMedia().png, url: "https://cdn/photo.png", kind: "product", description: "front", usableAsReference: true }];
+    writeFileSync(join(runDir, "dossier.json"), JSON.stringify(dossier));
+    rmSync(join(runDir, "branches"), { recursive: true, force: true });
+    rmSync(join(runDir, "product_sheet.json"), { force: true });
+
+    let n = 0;
+    const still = vi.fn(async (r: { salt?: string }) => ({ url: r.salt === "product-sheet" ? "https://s/sheet.png" : `https://s/${++n}.png`, path: fixtureMedia().png }));
+    const h = handlers();
+    let p1Images = 0;
+    const p2 = fakeProviders(
+      {
+        ...h,
+        product_sheet_judge: () => ({ scores: { product_fidelity: { score: 5, reason: "" } }, hardFails: [], fixes: [] }),
+        hero_judge: () => ({ candidates: [0, 1].map((index) => ({ index, scores: {}, hardFails: [], fixes: [] })) }),
+        cross_board: (r: { images?: unknown[] }) => { p1Images = r.images?.length ?? 0; return h.cross_board(); },
+      } as never,
+      { media: { still } },
+    );
+    await runBrief("tests/fixtures/brief-nourl.md", { ...o, providers: p2, resume: runDir });
+
+    expect(still.mock.calls.filter((c) => c[0].salt === "product-sheet")).toHaveLength(1);
+    expect(p2.calls.json.filter((x) => x === "product_sheet_judge")).toHaveLength(1);
+    expect(existsSync(join(runDir, "refs", "product_sheet.png"))).toBe(true);
+    const withSheet = still.mock.calls.filter((c) => (c[0] as { refs?: string[] }).refs?.includes("https://s/sheet.png"));
+    expect(withSheet.length).toBeGreaterThanOrEqual(2);
+    for (const b of readdirSync(join(runDir, "branches"))) {
+      expect(existsSync(join(runDir, "branches", b, "board", "hero.png")), b).toBe(true);
+    }
+    expect(p1Images).toBe(4); // two boards + two hero frames
+  });
+});
