@@ -14,3 +14,10 @@ build/
 .cache/
 outputs/**/work/
 .superpowers/
+# run intermediates (deliverables are videos/, traces.json, summary.json, storyboards, scripts, animatics)
+outputs/**/assets/
+outputs/**/branches/*/board/
+outputs/**/branches/*/review/
+outputs/**/branches/*/*.raw.mp4
+outputs/**/branches/*/cut*.mp4
+outputs/**/branches/*/final.mp4
