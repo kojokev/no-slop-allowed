@@ -55,3 +55,17 @@ describe("Tracer", () => {
     expect(trace.steps[0].tool_calls[0].result).toEqual({ error: "boom" });
   });
 });
+
+describe("Tracer write ordering", () => {
+  test("a step ending after finish never erases finished_at", async () => {
+    const dir = newRunDir();
+    const tracer = new Tracer(dir, { brief: "b", run_id: "r", config: {} });
+    const late = tracer.step("late", { stage: "branch", branch: 1 });
+    await tracer.finish({ output_videos: [1], output_video: "v.mp4" });
+    late.end();
+    await new Promise((r) => setTimeout(r, 1300));
+    const trace = JSON.parse(readFileSync(join(dir, "traces.json"), "utf8"));
+    expect(trace.finished_at).not.toBeNull();
+    expect(trace.output_video).toBe("v.mp4");
+  });
+});

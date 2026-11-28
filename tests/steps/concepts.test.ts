@@ -139,3 +139,33 @@ describe("panel hard fails need a majority", () => {
     expect(pool[0].hardFails).toEqual(["logo_swap"]);
   });
 });
+
+describe("shared-step resilience", () => {
+  test("angles: a failed draft call derives angles from the dossier", async () => {
+    const p = fakeProviders({ angles_draft: () => { throw new Error("429"); }, angles_judge: () => { throw new Error("429"); } });
+    const out = await angles(dossier(), brief(), p, testCtx(), loadConfig());
+    expect(out.length).toBeGreaterThanOrEqual(3);
+    expect(out[0].truth.length).toBeGreaterThan(3);
+  });
+
+  test("angles: a failed judge keeps the first drafts", async () => {
+    const p = fakeProviders({
+      angles_draft: () => ({ angles: [1, 2, 3, 4, 5].map((i) => ({ id: `a${i}`, truth: `t${i}`, audience: "x", emotion: "y", evidence: "z" })) }),
+      angles_judge: () => { throw new Error("429"); },
+    });
+    const out = await angles(dossier(), brief(), p, testCtx(), loadConfig());
+    expect(out.map((a) => a.id)).toEqual(["a1", "a2", "a3"]);
+  });
+
+  test("conceptPool: draft failures are retried once, then the slots get fallback concepts", async () => {
+    const slots = [{ format: "tiktok" as const, style: "ugc" as const }, { format: "linkedin" as const, style: "kinetic_type" as const }];
+    const p = fakeProviders({ concepts_draft: () => { throw new Error("429"); }, concepts_panel: () => { throw new Error("429"); } });
+    const pool = await conceptPool(slots, [{ id: "a1", truth: "Fits in a pocket", audience: "x", emotion: "y", evidence: "z" }], dossier(), brief(), p, testCtx(), {
+      cards, provocations: loadProvocations(), history: [], rng: makeRng(1), config: loadConfig(),
+    });
+    expect(p.calls.json.filter((n) => n === "concepts_draft")).toHaveLength(2);
+    expect(pool).toHaveLength(2);
+    expect(pool.map((c) => c.tags.style)).toEqual(["ugc", "kinetic_type"]);
+    expect(pool[0].hardFails).toEqual([]);
+  });
+});

@@ -65,6 +65,20 @@ const Draft = Concept.omit({ id: true, provocations: true }).extend({ tags: Conc
 const Drafts = z.object({ concepts: z.array(Draft) });
 const Panel = z.object({ judgments: z.array(judgmentFor("concept").extend({ conceptId: z.string() })) });
 
+/** Used when concept generation fails twice for a group: a plain concept built from the slot and an angle. */
+function fallbackConcept(slot: Slot, angle: Angle | undefined, d: Dossier): z.infer<typeof Draft> {
+  const truth = angle?.truth ?? d.product.what;
+  return {
+    idea: truth,
+    hook: d.product.distinctive[0] ?? truth,
+    structure: ["hook: the distinctive detail", "show it in use", "brand line"],
+    whyThisBrand: angle?.evidence ?? d.product.what,
+    needs: [],
+    risks: ["fallback concept (generation failed)"],
+    tags: { angle: angle?.id ?? "a1", structure: "montage", tone: "earnest", audio: "music_only", modality: slot.style === "kinetic_type" || slot.style === "ui_led" ? "code" : "hybrid" },
+  };
+}
+
 type PoolOpts = { cards: Cards; provocations: string[]; history: HistoryRun[]; rng: Rng; config: Config; idOffset?: number };
 
 export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b: Brief, p: Providers, ctx: StepCtx, o: PoolOpts): Promise<ScoredConcept[]> {
@@ -80,7 +94,7 @@ export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b:
 
   const drafted = await Promise.all(
     groups.map(async (g) => {
-      const res = await p.llm.json(
+      const call = () => p.llm.json(
         {
           system: CONCEPTS_SYSTEM,
           user: conceptsUser(
@@ -94,7 +108,8 @@ export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b:
         },
         ctx,
       );
-      return res.concepts.slice(0, g.slots.length).map((c, j) => ({ c, slot: g.slots[j], provocation: g.provocations[j] }));
+      const res = await call().catch(() => call()).catch(() => null);
+      return g.slots.map((slot, j) => ({ c: res?.concepts[j] ?? fallbackConcept(slot, angles[j % Math.max(1, angles.length)], d), slot, provocation: g.provocations[j] }));
     }),
   );
 
@@ -136,7 +151,8 @@ export async function conceptPool(slots: Slot[], angles: Angle[], d: Dossier, b:
     const scores = Object.fromEntries(criteria.map((k) => [k, avg(js.map((j) => j.scores[k]?.score).filter((x): x is number => x !== undefined))]));
     return {
       ...c,
-      quality: js.length ? avg(js.map(meanScore)) : 0,
+      // If no persona answered at all, stay neutral so selection still works on difference.
+      quality: js.length ? avg(js.map(meanScore)) : valid.length ? 0 : 3,
       scores,
       // A hard fail counts only when a majority of the personas that answered flag it (one strict judge shouldn't veto).
       hardFails: [...new Set(js.flatMap((j) => j.hardFails))].filter((f) => js.filter((j) => j.hardFails.includes(f)).length >= Math.floor(js.length / 2) + 1),

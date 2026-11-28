@@ -94,6 +94,8 @@ export class Tracer {
   private readonly steps: StepRecord[] = [];
   private readonly startedAt = new Date().toISOString();
   private timer: NodeJS.Timeout | null = null;
+  private chain: Promise<void> = Promise.resolve();
+  private finishedAt: string | null = null;
   private outputs: { output_videos: unknown[]; output_video: string | null } = { output_videos: [], output_video: null };
 
   constructor(
@@ -124,19 +126,25 @@ export class Tracer {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      void this.write(null);
+      void this.enqueue();
     }, 1000);
     this.timer.unref();
   }
 
-  private async write(finishedAt: string | null): Promise<void> {
+  /** Writes are serialised so an older snapshot can never land after a newer one. */
+  private enqueue(): Promise<void> {
+    this.chain = this.chain.then(() => this.write()).catch(() => undefined);
+    return this.chain;
+  }
+
+  private async write(): Promise<void> {
     await mkdir(this.runDir, { recursive: true });
     const body = {
       brief: this.meta.brief,
       run_id: this.meta.run_id,
       config: this.meta.config,
       started_at: this.startedAt,
-      finished_at: finishedAt,
+      finished_at: this.finishedAt,
       output_video: this.outputs.output_video,
       output_videos: this.outputs.output_videos,
       steps: this.steps,
@@ -151,6 +159,7 @@ export class Tracer {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.outputs = outputs;
-    await this.write(new Date().toISOString());
+    this.finishedAt = new Date().toISOString();
+    await this.enqueue();
   }
 }

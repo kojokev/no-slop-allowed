@@ -84,7 +84,8 @@ export async function intake(briefPath: string, p: Providers, ctx: StepCtx): Pro
   const slug = basename(briefPath).replace(/\.md$/i, "");
   let { description, objective, constraints } = parsed;
   if (!parsed.simple) {
-    const x = await p.llm.json(
+    const x = await p.llm
+      .json(
       {
         system:
           "You extract structured fields from a marketing brief. Only record a constraint when the brief states it explicitly (a named channel/format, a length, a call to action, an audience). Never invent creative direction.",
@@ -93,11 +94,14 @@ export async function intake(briefPath: string, p: Providers, ctx: StepCtx): Pro
         schemaName: "brief_extract",
       },
       ctx,
-    );
-    description = x.description || description;
-    objective = objective ?? x.objective;
-    // Regex-parsed constraints win: they are what the brief literally says.
-    constraints = { ...x.constraints, ...constraints };
+    )
+      .catch(() => null); // the regex parse is a usable fallback
+    if (x) {
+      description = x.description || description;
+      objective = objective ?? x.objective;
+      // Regex-parsed constraints win: they are what the brief literally says.
+      constraints = { ...x.constraints, ...constraints };
+    }
   }
   const brief = Brief.parse({ slug, path: briefPath, name: parsed.name || slug, url: parsed.url, description, objective, constraints });
   ctx.step.set({ outputs: brief, decision: parsed.simple ? "fast-path" : "llm-extract" });

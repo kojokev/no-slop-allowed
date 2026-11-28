@@ -30,3 +30,12 @@ describe("intake", () => {
     expect(b.url).toBe("https://acme.example");
   });
 });
+
+describe("intake resilience", () => {
+  test("an LLM failure falls back to the regex parse", async () => {
+    const p = fakeProviders({ brief_extract: () => { throw new Error("429"); } });
+    const b = await intake("tests/fixtures/brief-objective.md", p, testCtx());
+    expect(b.constraints.format).toBe("linkedin");
+    expect(b.description).toContain("field engineers");
+  });
+});

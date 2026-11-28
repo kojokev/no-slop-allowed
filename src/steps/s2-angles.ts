@@ -10,9 +10,27 @@ import type { Providers, StepCtx } from "../providers/types";
 const Drafts = z.object({ angles: z.array(Angle) });
 const Judged = z.object({ judgments: z.array(judgmentFor("angle").extend({ angleId: z.string() })) });
 
+/** Fallback when the draft call fails: angles straight from the dossier's distinctive facts. */
+export function dossierAngles(d: Dossier, b: Brief, k: number): Angle[] {
+  const facts = [...d.product.distinctive, ...d.product.features, ...d.voices.map((v) => v.quote), b.description].filter(Boolean);
+  return facts.slice(0, Math.max(1, k)).map((f, i) => ({
+    id: `a${i + 1}`,
+    truth: f,
+    audience: d.audience.who || b.constraints.audience || "people who would use it",
+    emotion: "recognition",
+    evidence: f,
+  }));
+}
+
 export async function angles(d: Dossier, b: Brief, p: Providers, ctx: StepCtx, config: Config): Promise<Angle[]> {
   const n = config.loops.anglesGenerated;
-  const drafts = await p.llm.json({ system: ANGLES_SYSTEM, user: anglesUser(d, b, n), schema: Drafts, schemaName: "angles_draft" }, ctx);
+  const k = config.loops.anglesKeptMin;
+  const drafts = await p.llm.json({ system: ANGLES_SYSTEM, user: anglesUser(d, b, n), schema: Drafts, schemaName: "angles_draft" }, ctx).catch(() => null);
+  if (!drafts?.angles.length) {
+    const out = dossierAngles(d, b, k);
+    ctx.step.set({ outputs: out, decision: "fallback: angles from dossier facts" });
+    return out;
+  }
   const judged = await p.llm.json(
     {
       system: "You are a demanding creative strategist judging candidate angles for a video.",
@@ -22,7 +40,12 @@ export async function angles(d: Dossier, b: Brief, p: Providers, ctx: StepCtx, c
       role: "judge",
     },
     ctx,
-  );
+  ).catch(() => null);
+  if (!judged) {
+    const out = drafts.angles.slice(0, k);
+    ctx.step.set({ outputs: out, decision: "fallback: judge failed, kept first drafts" });
+    return out;
+  }
   const byId = new Map(judged.judgments.map((j) => [j.angleId, j]));
   const scored = drafts.angles
     .flatMap((a) => {
