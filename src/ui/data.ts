@@ -185,6 +185,7 @@ export function readRun(outputsDir: string, runPath: string) {
         storyboard: sb ? { score: sb.boardScore, switched: sb.switched ?? [], decision: sb.decision } : undefined,
         result: result ? { score: result.score, fallbacks: result.usedFallbacks ?? [] } : undefined,
         frames: Object.fromEntries(Object.entries(sbFull?.frames ?? {}).flatMap(([id, f]) => { const s = servable(f.path); return s ? [[id, s]] : []; })),
+        hero: servable(join(bd, "board", "hero.png")),
         production: prod
           ? {
               clips: Object.fromEntries(Object.entries(prod.clips ?? {}).map(([id, c]) => [id, c ? (servable(c.path) ?? null) : null])),
@@ -217,6 +218,7 @@ export function readRun(outputsDir: string, runPath: string) {
     status: statusOf(dir),
     meta,
     brief: json<{ name?: string; description?: string; objective?: string; constraints?: Record<string, unknown> }>(join(dir, "brief.json")),
+    productSheet: servable(join(dir, "refs", "product_sheet.png")),
     dossier: dossier
       ? {
           what: dossier.product?.what,

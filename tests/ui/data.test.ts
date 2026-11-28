@@ -145,3 +145,23 @@ describe("ui data: direction", () => {
     expect(b.treatment).toMatchObject({ coreImage: "a thumb on a pad", rhythm: "stop-start", neverShow: ["neon studio"] });
   });
 });
+
+describe("ui data: reference sheet and hero frame", () => {
+  test("a branch exposes its hero frame and the run exposes the product sheet", () => {
+    const { out, run } = fixture();
+    mkdirSync(join(run, "branches", "1-ugc", "board"), { recursive: true });
+    writeFileSync(join(run, "branches", "1-ugc", "board", "hero.png"), "png");
+    mkdirSync(join(run, "refs"), { recursive: true });
+    writeFileSync(join(run, "refs", "product_sheet.png"), "png");
+    const r = readRun(out, "01-ep-133/2026-11-28T12-56-27-s1");
+    expect(r.branches[0].hero).toBe("01-ep-133/2026-11-28T12-56-27-s1/branches/1-ugc/board/hero.png");
+    expect(r.productSheet).toBe("01-ep-133/2026-11-28T12-56-27-s1/refs/product_sheet.png");
+  });
+
+  test("without them, both are absent", () => {
+    const { out } = fixture();
+    const r = readRun(out, "01-ep-133/2026-11-28T12-56-27-s1");
+    expect(r.branches[0].hero).toBeUndefined();
+    expect(r.productSheet).toBeUndefined();
+  });
+});

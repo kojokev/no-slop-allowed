@@ -193,6 +193,11 @@
     .tl-grid { grid-template-columns: 64px 1fr; }
     .tl-overlay { left: 64px; }
   }
+  .sheet { margin: 6px 0 0; }
+  .sheet img { max-width: min(100%, 720px); border-radius: 4px; cursor: zoom-in; display: block; }
+  .hero-frame { margin: 10px 0 0; display: flex; gap: 10px; align-items: center; }
+  .hero-frame img { width: 72px; height: 72px; object-fit: cover; border-radius: 4px; cursor: zoom-in; }
+  .hero-frame figcaption { font-size: 13px; color: var(--ink-2); }
 </style>
 </head>
 <body>
@@ -368,6 +373,7 @@ function videoCard(run, b) {
         ${b.persona ? `<p class="hook" style="margin-top:6px"><b>Director:</b> ${esc(b.persona)}${b.treatment ? ` · ${esc(b.treatment.rhythm ?? "")}` : ""}</p>` : ""}
         ${b.treatment?.coreImage ? `<p class="hook"><b>Core image:</b> ${esc(b.treatment.coreImage)}</p>` : ""}
         ${b.treatment?.neverShow?.length ? `<p class="hook"><b>Never shows:</b> ${esc(b.treatment.neverShow.join(" · "))}</p>` : ""}
+        ${b.hero ? `<figure class="hero-frame"><img src="${fileUrl(b.hero)}" alt="Hero frame for video ${b.n}" loading="lazy" data-zoom="${fileUrl(b.hero)}"><figcaption>Hero frame: sets the look of every other frame</figcaption></figure>` : ""}
       </div>
       ${tabs.length > 1 ? `<div class="tabs">${tabs.map(([k, l]) => `<button data-tab="${b.n}:${k}" aria-pressed="${k === tab}">${l}</button>`).join("")}</div>` : ""}
       <div class="media">${tab ? `<video controls preload="metadata" src="${fileUrl(b.files[tab])}#t=0.1"></video>` : `<div class="empty">The video appears here once the ${b.files.storyboard ? "animatic" : "storyboard"} is rendered.</div>`}</div>
@@ -421,6 +427,8 @@ function researchHTML(run) {
     </div>
     ${assets.length ? `<h3 class="sub-h" style="margin-top:16px">Images from the site <span class="muted" style="font-weight:500">(green border: usable as a product reference)</span></h3>
       <div class="assets">${assets.map((a) => `<figure class="${a.usable ? "use" : ""}"><img src="${fileUrl(a.file)}" alt="${esc(a.description)}" loading="lazy" data-zoom="${fileUrl(a.file)}"><figcaption>${esc(a.kind)} · ${esc(a.description.slice(0, 60))}</figcaption></figure>`).join("")}</div>` : ""}
+    ${run.productSheet ? `<h3 class="sub-h" style="margin-top:16px">Product sheet <span class="muted" style="font-weight:500">(made from the photos above, checked against them; every product frame uses it)</span></h3>
+      <figure class="sheet"><img src="${fileUrl(run.productSheet)}" alt="Product reference sheet" loading="lazy" data-zoom="${fileUrl(run.productSheet)}"></figure>` : ""}
     ${d.gaps.length ? `<p class="muted" style="font-size:13px;margin:10px 0 0">Not found: ${esc(d.gaps.join(", "))}</p>` : ""}
     ${run.angles.length ? `<h3 class="sub-h" style="margin-top:16px">Angles kept</h3>${list(run.angles.map((a) => a.truth), 6)}` : ""}`;
 }
